@@ -1,5 +1,6 @@
 import Clutter from 'gi://Clutter';
-
+import GLib from 'gi://GLib';
+import Meta from 'gi://Meta';
 import St from 'gi://St';
 
 import * as Main from 'resource:///org/gnome/shell/ui/main.js';
@@ -24,6 +25,9 @@ export class ClockWidget {
         this._onCreate = onCreate;
         this._initialLayout = true;
         this._allocationId = null;
+        this._windowCreatedId = null;
+        this._restackedId = null;
+        this._stackSyncId = null;
     }
 
     create(textColor) {
@@ -31,8 +35,8 @@ export class ClockWidget {
         const styleId = this._settings.get_string('style');
 
         this._primary = this._createContainer(styleId, monitor, textColor);
-
-        Main.layoutManager._backgroundGroup.add_child(this._primary.container);
+        this._attachContainer(this._primary);
+        this._connectStackSignals();
 
         this._onCreate?.(this._primary.container);
 
@@ -142,6 +146,7 @@ export class ClockWidget {
 
     destroy() {
         this._disconnectInitialAllocation();
+        this._disconnectStackSignals();
 
         for (const extra of this._extras)
             extra.style.destroy();
@@ -225,10 +230,101 @@ export class ClockWidget {
                 textColor
             );
 
-            Main.layoutManager._backgroundGroup.add_child(widget.container);
+            this._attachContainer(widget);
 
             this._extras.push(widget);
         }
+    }
+
+    _connectStackSignals() {
+        if (this._windowCreatedId || this._restackedId)
+            return;
+
+        this._windowCreatedId = global.display.connect('window-created', () => {
+            this._scheduleStackSync();
+        });
+
+        this._restackedId = global.display.connect('restacked', () => {
+            this._scheduleStackSync();
+        });
+
+        this._scheduleStackSync();
+    }
+
+    _disconnectStackSignals() {
+        if (this._stackSyncId) {
+            GLib.source_remove(this._stackSyncId);
+            this._stackSyncId = null;
+        }
+
+        if (this._windowCreatedId) {
+            global.display.disconnect(this._windowCreatedId);
+            this._windowCreatedId = null;
+        }
+
+        if (this._restackedId) {
+            global.display.disconnect(this._restackedId);
+            this._restackedId = null;
+        }
+    }
+
+    _scheduleStackSync() {
+        if (this._stackSyncId)
+            return;
+
+        this._stackSyncId = GLib.idle_add(GLib.PRIORITY_DEFAULT_IDLE, () => {
+            this._stackSyncId = null;
+
+            if (this._primary)
+                this._syncContainerLayers();
+
+            return GLib.SOURCE_REMOVE;
+        });
+    }
+
+    _syncContainerLayers() {
+        for (const widget of [this._primary, ...this._extras]) {
+            if (widget)
+                this._attachContainer(widget);
+        }
+    }
+
+    _findDesktopActor(monitor) {
+        const centerX = monitor.x + monitor.width / 2;
+        const centerY = monitor.y + monitor.height / 2;
+
+        for (const actor of global.get_window_actors()) {
+            const metaWindow = actor.get_meta_window();
+
+            if (!metaWindow || metaWindow.get_window_type() !== Meta.WindowType.DESKTOP)
+                continue;
+
+            const rect = metaWindow.get_frame_rect();
+
+            if (
+                centerX >= rect.x && centerX < rect.x + rect.width &&
+                centerY >= rect.y && centerY < rect.y + rect.height
+            )
+                return actor;
+        }
+
+        return null;
+    }
+
+    _attachContainer(widget) {
+        const desktopActor = this._findDesktopActor(widget.monitor);
+        const targetParent = desktopActor?.get_parent() ?? Main.layoutManager._backgroundGroup;
+        const currentParent = widget.container.get_parent();
+
+        if (currentParent !== targetParent) {
+            currentParent?.remove_child(widget.container);
+            targetParent.add_child(widget.container);
+        }
+
+        if (desktopActor && desktopActor.get_parent() === targetParent)
+            targetParent.set_child_above_sibling(widget.container, desktopActor);
+
+        widget.desktopActor = desktopActor;
     }
 
     _createContainer(styleId, monitor, textColor) {
