@@ -121,7 +121,9 @@ export default class RainClockExtension extends Extension {
         if (
             key === 'position' ||
             key === 'margin-x' ||
-            key === 'margin-y'
+            key === 'margin-y' ||
+            key === 'offset-x' ||
+            key === 'offset-y'
         ) {
             this._clock?.reposition();
         }

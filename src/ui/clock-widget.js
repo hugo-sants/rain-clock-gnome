@@ -191,21 +191,13 @@ export class ClockWidget {
         const position = this._settings.get_string('position');
         const marginX = this._settings.get_int('margin-x');
         const marginY = this._settings.get_int('margin-y');
+        const offsetX = this._settings.get_int('offset-x');
+        const offsetY = this._settings.get_int('offset-y');
 
-        this._positionContainer(
-            this._primary,
-            position,
-            marginX,
-            marginY
-        );
+        this._positionContainer(this._primary, position, marginX, marginY, offsetX, offsetY);
 
         for (const extra of this._extras)
-            this._positionContainer(
-                extra,
-                position,
-                marginX,
-                marginY
-            );
+            this._positionContainer(extra, position, marginX, marginY, offsetX, offsetY);
     }
 
     _rebuildExtraMonitors(textColor) {
@@ -392,7 +384,7 @@ export class ClockWidget {
         }
     }
 
-    _positionContainer(widget, position, marginX, marginY) {
+    _positionContainer(widget, position, marginX, marginY, offsetX, offsetY) {
         const { container, clock, monitor } = widget;
 
         if (!container || !clock || !monitor)
@@ -417,7 +409,7 @@ export class ClockWidget {
                 break;
 
             case 'top':
-                x = (monitor.width - width) / 2;
+                x = (monitor.width - width) / 2 + offsetX;
                 y = marginY;
                 break;
 
@@ -428,17 +420,17 @@ export class ClockWidget {
 
             case 'left':
                 x = marginX;
-                y = (monitor.height - height) / 2;
+                y = (monitor.height - height) / 2 + offsetY;
                 break;
 
             case 'center':
-                x = (monitor.width - width) / 2;
-                y = (monitor.height - height) / 2;
+                x = (monitor.width - width) / 2 + offsetX;
+                y = (monitor.height - height) / 2 + offsetY;
                 break;
 
             case 'right':
                 x = monitor.width - width - marginX;
-                y = (monitor.height - height) / 2;
+                y = (monitor.height - height) / 2 + offsetY;
                 break;
 
             case 'bottom-left':
@@ -447,7 +439,7 @@ export class ClockWidget {
                 break;
 
             case 'bottom':
-                x = (monitor.width - width) / 2;
+                x = (monitor.width - width) / 2 + offsetX;
                 y = monitor.height - height - marginY;
                 break;
 
@@ -457,8 +449,8 @@ export class ClockWidget {
                 break;
 
             default:
-                x = (monitor.width - width) / 2;
-                y = (monitor.height - height) / 2;
+                x = (monitor.width - width) / 2 + offsetX;
+                y = (monitor.height - height) / 2 + offsetY;
                 break;
         }
 

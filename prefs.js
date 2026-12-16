@@ -5,6 +5,7 @@ import Gdk from 'gi://Gdk';
 
 import { ExtensionPreferences } from 'resource:///org/gnome/Shell/Extensions/js/extensions/prefs.js';
 import { STYLE_OPTIONS } from './src/styles/style-options.js';
+import { getPositionMovement, POSITION_DEFAULTS, POSITION_OPTIONS, POSITION_STEP } from './src/position-config.js';
 
 export default class RainClockPreferences extends ExtensionPreferences {
     fillPreferencesWindow(window) {
@@ -25,84 +26,72 @@ export default class RainClockPreferences extends ExtensionPreferences {
 
         const positionRow = new Adw.ComboRow({
             title: 'Position',
-            subtitle: 'Position of the clock on the desktop.',
-            model: Gtk.StringList.new([
-                'Top left',
-                'Top',
-                'Top right',
-                'Left',
-                'Center',
-                'Right',
-                'Bottom left',
-                'Bottom',
-                'Bottom right',
-            ]),
+            subtitle: 'Choose the clock alignment on the desktop.',
+            model: Gtk.StringList.new(POSITION_OPTIONS.map(position => position.name)),
         });
 
-        const positions = [
-            'top-left',
-            'top',
-            'top-right',
-            'left',
-            'center',
-            'right',
-            'bottom-left',
-            'bottom',
-            'bottom-right',
-        ];
-
         positionRow.set_selected(
-            Math.max(0, positions.indexOf(settings.get_string('position')))
+            Math.max(0, POSITION_OPTIONS.findIndex(
+                position => position.id === settings.get_string('position')
+            ))
         );
 
         positionRow.connect('notify::selected', () => {
-            settings.set_string(
-                'position',
-                positions[positionRow.get_selected()]
-            );
+            const position = POSITION_OPTIONS[positionRow.get_selected()];
+
+            if (!position)
+                return;
+
+            for (const [key, value] of Object.entries(POSITION_DEFAULTS))
+                settings.set_int(key, value);
+
+            settings.set_string('position', position.id);
         });
 
         layoutGroup.add(positionRow);
 
-        const marginXRow = new Adw.SpinRow({
-            title: 'Horizontal margin',
-            subtitle: 'Margin used by edge positions.',
-            adjustment: new Gtk.Adjustment({
-                lower: 0,
-                upper: 1000,
-                step_increment: 1,
-                value: settings.get_int('margin-x'),
-            }),
+        const adjustmentRow = new Adw.ActionRow({
+            title: 'Position adjustment',
+            subtitle: 'Move the clock in ' + POSITION_STEP + '-pixel steps.',
         });
 
-        settings.bind(
-            'margin-x',
-            marginXRow,
-            'value',
-            Gio.SettingsBindFlags.DEFAULT
-        );
+        this._loadDirectionPadStyles();
 
-        layoutGroup.add(marginXRow);
-
-        const marginYRow = new Adw.SpinRow({
-            title: 'Vertical margin',
-            subtitle: 'Margin used by edge positions.',
-            adjustment: new Gtk.Adjustment({
-                lower: 0,
-                upper: 1000,
-                step_increment: 1,
-                value: settings.get_int('margin-y'),
-            }),
+        const directionGrid = new Gtk.Grid({
+            column_spacing: 2,
+            row_spacing: 2,
+            halign: Gtk.Align.END,
+            valign: Gtk.Align.CENTER,
+            margin_start: 8,
+            margin_end: 8,
+            margin_top: 8,
+            margin_bottom: 8,
         });
+        directionGrid.add_css_class('rain-clock-direction-pad');
 
-        settings.bind(
-            'margin-y',
-            marginYRow,
-            'value',
-            Gio.SettingsBindFlags.DEFAULT
-        );
+        const directionButtons = [
+            { direction: 'up', icon: 'go-up-symbolic', tooltip: 'Move clock up', column: 1, row: 0 },
+            { direction: 'left', icon: 'go-previous-symbolic', tooltip: 'Move clock left', column: 0, row: 1 },
+            { direction: 'right', icon: 'go-next-symbolic', tooltip: 'Move clock right', column: 2, row: 1 },
+            { direction: 'down', icon: 'go-down-symbolic', tooltip: 'Move clock down', column: 1, row: 2 },
+        ];
 
-        layoutGroup.add(marginYRow);
+        for (const item of directionButtons) {
+            const button = new Gtk.Button({
+                icon_name: item.icon,
+                tooltip_text: item.tooltip,
+                valign: Gtk.Align.CENTER,
+            });
+
+            button.add_css_class('rain-clock-direction-button');
+            button.set_size_request(34, 34);
+            button.connect('clicked', () => this._moveClock(settings, item.direction));
+
+            directionGrid.attach(button, item.column, item.row, 1, 1);
+        }
+
+        adjustmentRow.add_suffix(directionGrid);
+        layoutGroup.add(adjustmentRow);
 
         const timeGroup = new Adw.PreferencesGroup({
             title: 'Time and date',
@@ -303,6 +292,47 @@ export default class RainClockPreferences extends ExtensionPreferences {
             'Light text',
             'Used on dark wallpapers.'
         );
+    }
+
+    _loadDirectionPadStyles() {
+        if (this._directionPadCssProvider)
+            return;
+
+        const provider = new Gtk.CssProvider();
+        provider.load_from_data(`
+            .rain-clock-direction-button {
+                border-radius: 5px;
+                min-width: 34px;
+                min-height: 34px;
+                padding: 0;
+            }
+        `, -1);
+
+        Gtk.StyleContext.add_provider_for_display(
+            Gdk.Display.get_default(),
+            provider,
+            Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION
+        );
+
+        this._directionPadCssProvider = provider;
+    }
+
+    _moveClock(settings, direction) {
+        const movement = getPositionMovement(
+            settings.get_string('position'),
+            direction
+        );
+
+        if (!movement)
+            return;
+
+        const { key, delta } = movement;
+        const current = settings.get_int(key);
+        const minimum = key.startsWith('margin-') ? 0 : -1000;
+        const next = Math.max(minimum, Math.min(1000, current + delta * POSITION_STEP));
+
+        if (next !== current)
+            settings.set_int(key, next);
     }
 
     _addColorEntry(
