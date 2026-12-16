@@ -26,8 +26,7 @@ export class ClockWidget {
         this._initialLayout = true;
         this._allocationId = null;
         this._windowCreatedId = null;
-        this._restackedId = null;
-        this._stackSyncId = null;
+        this._desktopSyncId = null;
     }
 
     create(textColor) {
@@ -36,7 +35,7 @@ export class ClockWidget {
 
         this._primary = this._createContainer(styleId, monitor, textColor);
         this._attachContainer(this._primary);
-        this._connectStackSignals();
+        this._connectDesktopSignals();
 
         this._onCreate?.(this._primary.container);
 
@@ -146,10 +145,15 @@ export class ClockWidget {
 
     destroy() {
         this._disconnectInitialAllocation();
-        this._disconnectStackSignals();
+        this._disconnectDesktopSignals();
 
-        for (const extra of this._extras)
+        for (const widget of [this._primary, ...this._extras])
+            this._disconnectDesktopWindow(widget);
+
+        for (const extra of this._extras) {
             extra.style.destroy();
+            extra.container.destroy();
+        }
 
         this._extras = [];
 
@@ -201,8 +205,11 @@ export class ClockWidget {
     }
 
     _rebuildExtraMonitors(textColor) {
-        for (const extra of this._extras)
+        for (const extra of this._extras) {
+            this._disconnectDesktopWindow(extra);
             extra.style.destroy();
+            extra.container.destroy();
+        }
 
         this._extras = [];
 
@@ -228,53 +235,45 @@ export class ClockWidget {
         }
     }
 
-    _connectStackSignals() {
-        if (this._windowCreatedId || this._restackedId)
+    _connectDesktopSignals() {
+        if (this._windowCreatedId)
             return;
 
-        this._windowCreatedId = global.display.connect('window-created', () => {
-            this._scheduleStackSync();
+        this._windowCreatedId = global.display.connect('window-created', (_display, window) => {
+            if (window.get_window_type() === Meta.WindowType.DESKTOP)
+                this._scheduleDesktopSync();
         });
 
-        this._restackedId = global.display.connect('restacked', () => {
-            this._scheduleStackSync();
-        });
-
-        this._scheduleStackSync();
+        this._scheduleDesktopSync();
     }
 
-    _disconnectStackSignals() {
-        if (this._stackSyncId) {
-            GLib.source_remove(this._stackSyncId);
-            this._stackSyncId = null;
+    _disconnectDesktopSignals() {
+        if (this._desktopSyncId) {
+            GLib.source_remove(this._desktopSyncId);
+            this._desktopSyncId = null;
         }
 
         if (this._windowCreatedId) {
             global.display.disconnect(this._windowCreatedId);
             this._windowCreatedId = null;
         }
-
-        if (this._restackedId) {
-            global.display.disconnect(this._restackedId);
-            this._restackedId = null;
-        }
     }
 
-    _scheduleStackSync() {
-        if (this._stackSyncId)
+    _scheduleDesktopSync() {
+        if (this._desktopSyncId)
             return;
 
-        this._stackSyncId = GLib.idle_add(GLib.PRIORITY_DEFAULT_IDLE, () => {
-            this._stackSyncId = null;
+        this._desktopSyncId = GLib.idle_add(GLib.PRIORITY_DEFAULT_IDLE, () => {
+            this._desktopSyncId = null;
 
             if (this._primary)
-                this._syncContainerLayers();
+                this._syncDesktopContainers();
 
             return GLib.SOURCE_REMOVE;
         });
     }
 
-    _syncContainerLayers() {
+    _syncDesktopContainers() {
         for (const widget of [this._primary, ...this._extras]) {
             if (widget)
                 this._attachContainer(widget);
@@ -305,18 +304,72 @@ export class ClockWidget {
 
     _attachContainer(widget) {
         const desktopActor = this._findDesktopActor(widget.monitor);
-        const targetParent = desktopActor?.get_parent() ?? Main.layoutManager._backgroundGroup;
-        const currentParent = widget.container.get_parent();
+        const desktopWindow = desktopActor?.get_meta_window() ?? null;
 
-        if (currentParent !== targetParent) {
+        if (widget.desktopWindow !== desktopWindow)
+            this._disconnectDesktopWindow(widget);
+
+        const targetParent = desktopActor ?? Main.layoutManager._backgroundGroup;
+        const currentParent = widget.container.get_parent();
+        const parentChanged = currentParent !== targetParent;
+
+        if (parentChanged) {
             currentParent?.remove_child(widget.container);
             targetParent.add_child(widget.container);
         }
 
-        if (desktopActor && desktopActor.get_parent() === targetParent)
-            targetParent.set_child_above_sibling(widget.container, desktopActor);
-
         widget.desktopActor = desktopActor;
+
+        if (desktopWindow && !widget.desktopWindow) {
+            widget.desktopWindow = desktopWindow;
+            widget.desktopUnmanagingId = desktopWindow.connect('unmanaging', () => {
+                this._onDesktopWindowUnmanaging(widget, desktopWindow);
+            });
+        }
+
+        if (parentChanged && this._initialLayout)
+            this.reposition();
+        else if (parentChanged)
+            this._positionContainer(widget);
+    }
+
+    _disconnectDesktopWindow(widget) {
+        if (!widget?.desktopWindow)
+            return;
+
+        if (widget.desktopUnmanagingId) {
+            try {
+                widget.desktopWindow.disconnect(widget.desktopUnmanagingId);
+            } catch {
+                // The window may already be unmanaged.
+            }
+        }
+
+        widget.desktopWindow = null;
+        widget.desktopUnmanagingId = null;
+        widget.desktopActor = null;
+    }
+
+    _onDesktopWindowUnmanaging(widget, desktopWindow) {
+        if (widget.desktopWindow !== desktopWindow)
+            return;
+
+        widget.desktopWindow = null;
+        widget.desktopUnmanagingId = null;
+        widget.desktopActor = null;
+
+        const backgroundGroup = Main.layoutManager._backgroundGroup;
+        const currentParent = widget.container.get_parent();
+
+        if (currentParent !== backgroundGroup) {
+            currentParent?.remove_child(widget.container);
+            backgroundGroup.add_child(widget.container);
+        }
+
+        if (this._initialLayout)
+            this.reposition();
+        else
+            this._positionContainer(widget);
     }
 
     _createContainer(styleId, monitor, textColor) {
@@ -392,7 +445,11 @@ export class ClockWidget {
 
         container.width = monitor.width;
         container.height = monitor.height;
-        container.set_position(Math.round(monitor.x), Math.round(monitor.y));
+
+        const isAttachedToDesktop = container.get_parent() === widget.desktopActor && widget.desktopActor;
+        const containerX = isAttachedToDesktop ? 0 : monitor.x;
+        const containerY = isAttachedToDesktop ? 0 : monitor.y;
+        container.set_position(Math.round(containerX), Math.round(containerY));
 
         const { width, height } = this._getClockSize(clock);
         const clockScale = this._settings.get_double('clock-scale');
