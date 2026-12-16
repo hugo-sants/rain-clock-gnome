@@ -97,12 +97,12 @@ export default class RainClockExtension extends Extension {
     }
 
     _onSettingsChanged(key) {
-        if (key === 'style') {
+        if (key === 'style' || key === 'clock-scale') {
             this._clock?.setStyle(
                 this._settings.get_string('style'),
                 this._textColor
             );
-        
+
             return;
         }
 
@@ -123,8 +123,7 @@ export default class RainClockExtension extends Extension {
             key === 'margin-x' ||
             key === 'margin-y' ||
             key === 'offset-x' ||
-            key === 'offset-y' ||
-            key === 'clock-scale'
+            key === 'offset-y'
         ) {
             this._clock?.reposition();
         }
