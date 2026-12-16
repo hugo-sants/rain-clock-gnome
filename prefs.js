@@ -50,6 +50,64 @@ export default class RainClockPreferences extends ExtensionPreferences {
 
         layoutGroup.add(positionRow);
 
+        const clockSizeRow = new Adw.ActionRow({
+            title: 'Clock size',
+            subtitle: 'Scale the clock proportionally.',
+        });
+
+        const clockSizeLabel = new Gtk.Label({
+            label: `${Math.round(settings.get_double('clock-scale') * 100)}%`,
+            width_chars: 4,
+            xalign: 1,
+            valign: Gtk.Align.CENTER,
+        });
+
+        const clockSizeControls = new Gtk.Box({
+            orientation: Gtk.Orientation.HORIZONTAL,
+            spacing: 6,
+            valign: Gtk.Align.CENTER,
+        });
+
+        const decreaseClockSizeButton = new Gtk.Button({
+            label: '−',
+            tooltip_text: 'Decrease clock size',
+            valign: Gtk.Align.CENTER,
+        });
+        const increaseClockSizeButton = new Gtk.Button({
+            label: '+',
+            tooltip_text: 'Increase clock size',
+            valign: Gtk.Align.CENTER,
+        });
+
+        decreaseClockSizeButton.set_size_request(32, 32);
+        increaseClockSizeButton.set_size_request(32, 32);
+
+        const adjustClockSize = delta => {
+            const current = Math.round(settings.get_double('clock-scale') * 100);
+            const next = Math.max(50, Math.min(200, current + delta));
+
+            if (next === current)
+                return;
+
+            settings.set_double('clock-scale', next / 100);
+            clockSizeLabel.set_label(`${next}%`);
+        };
+
+        decreaseClockSizeButton.connect('clicked', () => adjustClockSize(-5));
+        increaseClockSizeButton.connect('clicked', () => adjustClockSize(5));
+
+        settings.connect('changed::clock-scale', () => {
+            clockSizeLabel.set_label(
+                `${Math.round(settings.get_double('clock-scale') * 100)}%`
+            );
+        });
+
+        clockSizeControls.append(clockSizeLabel);
+        clockSizeControls.append(decreaseClockSizeButton);
+        clockSizeControls.append(increaseClockSizeButton);
+        clockSizeRow.add_suffix(clockSizeControls);
+        layoutGroup.add(clockSizeRow);
+
         const adjustmentRow = new Adw.ActionRow({
             title: 'Position adjustment',
             subtitle: 'Move the clock in ' + POSITION_STEP + '-pixel steps.',

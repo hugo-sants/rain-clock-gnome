@@ -20,6 +20,13 @@
       <description>Position of the widget on the desktop.</description>
     </key>
 
+    <key name="clock-scale" type="d">
+      <default>1.0</default>
+      <summary>Clock size</summary>
+      <description>Uniform scale applied to the clock widget.</description>
+      <range min="0.5" max="2.0"/>
+    </key>
+
     <key name="margin-x" type="i">
       <default>60</default>
       <summary>Horizontal margin</summary>

@@ -395,9 +395,18 @@ export class ClockWidget {
         container.set_position(Math.round(monitor.x), Math.round(monitor.y));
 
         const { width, height } = this._getClockSize(clock);
+        const clockScale = this._settings.get_double('clock-scale');
 
         clock.width = width;
         clock.height = height;
+
+        const [currentScaleX, currentScaleY] = clock.get_scale();
+
+        if (currentScaleX !== clockScale || currentScaleY !== clockScale)
+            clock.set_scale(clockScale, clockScale);
+
+        const scaledWidth = width * clockScale;
+        const scaledHeight = height * clockScale;
 
         let x;
         let y;
@@ -409,48 +418,48 @@ export class ClockWidget {
                 break;
 
             case 'top':
-                x = (monitor.width - width) / 2 + offsetX;
+                x = (monitor.width - scaledWidth) / 2 + offsetX;
                 y = marginY;
                 break;
 
             case 'top-right':
-                x = monitor.width - width - marginX;
+                x = monitor.width - scaledWidth - marginX;
                 y = marginY;
                 break;
 
             case 'left':
                 x = marginX;
-                y = (monitor.height - height) / 2 + offsetY;
+                y = (monitor.height - scaledHeight) / 2 + offsetY;
                 break;
 
             case 'center':
-                x = (monitor.width - width) / 2 + offsetX;
-                y = (monitor.height - height) / 2 + offsetY;
+                x = (monitor.width - scaledWidth) / 2 + offsetX;
+                y = (monitor.height - scaledHeight) / 2 + offsetY;
                 break;
 
             case 'right':
-                x = monitor.width - width - marginX;
-                y = (monitor.height - height) / 2 + offsetY;
+                x = monitor.width - scaledWidth - marginX;
+                y = (monitor.height - scaledHeight) / 2 + offsetY;
                 break;
 
             case 'bottom-left':
                 x = marginX;
-                y = monitor.height - height - marginY;
+                y = monitor.height - scaledHeight - marginY;
                 break;
 
             case 'bottom':
-                x = (monitor.width - width) / 2 + offsetX;
-                y = monitor.height - height - marginY;
+                x = (monitor.width - scaledWidth) / 2 + offsetX;
+                y = monitor.height - scaledHeight - marginY;
                 break;
 
             case 'bottom-right':
-                x = monitor.width - width - marginX;
-                y = monitor.height - height - marginY;
+                x = monitor.width - scaledWidth - marginX;
+                y = monitor.height - scaledHeight - marginY;
                 break;
 
             default:
-                x = (monitor.width - width) / 2 + offsetX;
-                y = (monitor.height - height) / 2 + offsetY;
+                x = (monitor.width - scaledWidth) / 2 + offsetX;
+                y = (monitor.height - scaledHeight) / 2 + offsetY;
                 break;
         }
 
