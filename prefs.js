@@ -13,18 +13,48 @@ export default class RainClockPreferences extends ExtensionPreferences {
     fillPreferencesWindow(window) {
         const settings = this.getSettings();
 
-        const generalPage = new Adw.PreferencesPage({
-            title: 'General',
-            icon_name: 'preferences-system-symbolic',
+        this._addAppearancePage(window, settings);
+        this._addGeneralPage(window, settings);
+    }
+
+    _addAppearancePage(window, settings) {
+        const appearancePage = new Adw.PreferencesPage({
+            title: 'Appearance',
+            icon_name: 'applications-graphics-symbolic',
         });
 
-        window.add(generalPage);
+        window.add(appearancePage);
+
+        const styleGroup = new Adw.PreferencesGroup({
+            title: 'Style',
+        });
+
+        appearancePage.add(styleGroup);
+
+        const styleNames = STYLE_OPTIONS.map(style => style.name);
+        const styleIds = STYLE_OPTIONS.map(style => style.id);
+
+        const styleRow = new Adw.ComboRow({
+            title: 'Style',
+            subtitle: 'Choose the visual style of the clock.',
+            model: Gtk.StringList.new(styleNames),
+        });
+
+        styleRow.set_selected(
+            Math.max(0, styleIds.indexOf(settings.get_string('style')))
+        );
+
+        styleRow.connect('notify::selected', () => {
+            settings.set_string('style', styleIds[styleRow.get_selected()]);
+        });
+
+        styleGroup.add(styleRow);
 
         const layoutGroup = new Adw.PreferencesGroup({
             title: 'Layout',
         });
 
-        generalPage.add(layoutGroup);
+        appearancePage.add(layoutGroup);
 
         const positionRow = new Adw.ComboRow({
             title: 'Position',
@@ -153,6 +183,81 @@ export default class RainClockPreferences extends ExtensionPreferences {
         adjustmentRow.add_suffix(directionGrid);
         layoutGroup.add(adjustmentRow);
 
+        const colorGroup = new Adw.PreferencesGroup({
+            title: 'Automatic color',
+        });
+
+        appearancePage.add(colorGroup);
+
+        const autoColorRow = new Adw.SwitchRow({
+            title: 'Automatic text color',
+            subtitle: 'Choose a color from the palette based on the wallpaper behind the clock.',
+        });
+
+        settings.bind(
+            'auto-color',
+            autoColorRow,
+            'active',
+            Gio.SettingsBindFlags.DEFAULT
+        );
+
+        colorGroup.add(autoColorRow);
+
+        const colorDialog = new Gtk.ColorDialog({
+            with_alpha: false,
+        });
+
+        const colorsGroup = new Adw.PreferencesGroup({
+            title: 'Color palette',
+        });
+
+        appearancePage.add(colorsGroup);
+
+        this._addColorEntry(
+            colorsGroup,
+            settings,
+            colorDialog,
+            'dark-text-color',
+            'Dark text',
+            'Used on bright wallpapers.'
+        );
+
+        this._addColorEntry(
+            colorsGroup,
+            settings,
+            colorDialog,
+            'mid-text-color',
+            'Mid text',
+            'Used on medium-brightness wallpapers.'
+        );
+
+        this._addColorEntry(
+            colorsGroup,
+            settings,
+            colorDialog,
+            'light-text-color',
+            'Light text',
+            'Used on dark wallpapers.'
+        );
+
+        const partsGroup = new Adw.PreferencesGroup({
+            title: 'Individual colors',
+            description: 'Turn on a fixed color for any part. Turn it off to follow the clock color again.',
+        });
+        appearancePage.add(partsGroup);
+
+        for (const [key, title] of Object.entries(PART_COLORS))
+            this._addPartColor(partsGroup, settings, colorDialog, key, title);
+    }
+
+    _addGeneralPage(window, settings) {
+        const generalPage = new Adw.PreferencesPage({
+            title: 'General',
+            icon_name: 'preferences-system-symbolic',
+        });
+
+        window.add(generalPage);
+
         const timeGroup = new Adw.PreferencesGroup({
             title: 'Time and date',
         });
@@ -195,61 +300,15 @@ export default class RainClockPreferences extends ExtensionPreferences {
 
         timeGroup.add(dateFormatRow);
 
-        const colorPage = new Adw.PreferencesPage({
-            title: 'Appearance',
-            icon_name: 'applications-graphics-symbolic',
+        const regionGroup = new Adw.PreferencesGroup({
+            title: 'Extra area around the clock',
+            description: 'Adjust how much of the wallpaper is sampled for automatic color, including Hidamari videos.',
         });
 
-        window.add(colorPage);
-
-        const styleGroup = new Adw.PreferencesGroup({
-            title: 'Style',
-        });
-
-        colorPage.add(styleGroup);
-
-        const styleNames = STYLE_OPTIONS.map(style => style.name);
-        const styleIds = STYLE_OPTIONS.map(style => style.id);
-
-        const styleRow = new Adw.ComboRow({
-            title: 'Style',
-            subtitle: 'Choose the visual style of the clock.',
-            model: Gtk.StringList.new(styleNames),
-        });
-
-        styleRow.set_selected(
-            Math.max(0, styleIds.indexOf(settings.get_string('style')))
-        );
-
-        styleRow.connect('notify::selected', () => {
-            settings.set_string('style', styleIds[styleRow.get_selected()]);
-        });
-
-        styleGroup.add(styleRow);
-
-        const colorGroup = new Adw.PreferencesGroup({
-            title: 'Automatic color',
-            description: 'Rain Clock samples the area behind each clock, including videos playing in Hidamari.',
-        });
-
-        colorPage.add(colorGroup);
-
-        const autoColorRow = new Adw.SwitchRow({
-            title: 'Automatic text color',
-            subtitle: 'Switch between your dark, mid and light colors.',
-        });
-
-        settings.bind(
-            'auto-color',
-            autoColorRow,
-            'active',
-            Gio.SettingsBindFlags.DEFAULT
-        );
-
-        colorGroup.add(autoColorRow);
+        generalPage.add(regionGroup);
 
         const regionRow = new Adw.SpinRow({
-            title: 'Extra area around the clock (%)',
+            title: 'Extra area (%)',
             subtitle: 'A value of 20% adds 10% on each side of the clock.',
             adjustment: new Gtk.Adjustment({
                 lower: 1,
@@ -266,13 +325,13 @@ export default class RainClockPreferences extends ExtensionPreferences {
             );
         });
 
-        colorGroup.add(regionRow);
+        regionGroup.add(regionRow);
 
         const thresholdGroup = new Adw.PreferencesGroup({
-            title: 'Luminance thresholds',
+            title: 'Luminance threshold',
         });
 
-        colorPage.add(thresholdGroup);
+        generalPage.add(thresholdGroup);
 
         const darkThresholdRow = new Adw.SpinRow({
             title: 'Dark threshold',
@@ -315,52 +374,6 @@ export default class RainClockPreferences extends ExtensionPreferences {
         });
 
         thresholdGroup.add(lightThresholdRow);
-
-        const colorsGroup = new Adw.PreferencesGroup({
-            title: 'Color palette',
-        });
-
-        colorPage.add(colorsGroup);
-
-        const colorDialog = new Gtk.ColorDialog({
-            with_alpha: false,
-        });
-
-        this._addColorEntry(
-            colorsGroup,
-            settings,
-            colorDialog,
-            'dark-text-color',
-            'Dark text',
-            'Used on bright wallpapers.'
-        );
-
-        this._addColorEntry(
-            colorsGroup,
-            settings,
-            colorDialog,
-            'mid-text-color',
-            'Mid text',
-            'Used on medium-brightness wallpapers.'
-        );
-
-        this._addColorEntry(
-            colorsGroup,
-            settings,
-            colorDialog,
-            'light-text-color',
-            'Light text',
-            'Used on dark wallpapers.'
-        );
-
-        const partsGroup = new Adw.PreferencesGroup({
-            title: 'Individual colors',
-            description: 'Turn on a fixed color for any part. Turn it off to follow the clock color again.',
-        });
-        colorPage.add(partsGroup);
-
-        for (const [key, title] of Object.entries(PART_COLORS))
-            this._addPartColor(partsGroup, settings, colorDialog, key, title);
     }
 
     _addPartColor(group, settings, dialog, key, title) {
