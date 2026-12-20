@@ -13,6 +13,7 @@ export default class RainClockExtension extends Extension {
     enable() {
         this._settings = this.getSettings();
 
+        this._colorRevision = 0;
         this._colorUpdateTimeoutId = null;
 
         this._stylesheetFile = this.dir.get_child('stylesheet.css');
@@ -34,7 +35,7 @@ export default class RainClockExtension extends Extension {
                 this._fadeInTimeoutId = null;
                 return GLib.SOURCE_REMOVE;
             });
-        }, () => this._updateWallpaperColor());
+        }, () => this._scheduleWallpaperColorUpdate());
 
         this._clock.create(this._settings.get_string('mid-text-color'));
 
@@ -134,6 +135,7 @@ export default class RainClockExtension extends Extension {
         if (!this._clock || !this._colorAnalyzer)
             return;
 
+        const revision = ++this._colorRevision;
         if (this._colorUpdateTimeoutId)
             GLib.source_remove(this._colorUpdateTimeoutId);
 
@@ -143,22 +145,23 @@ export default class RainClockExtension extends Extension {
             () => {
                 this._colorUpdateTimeoutId = null;
 
-                this._updateWallpaperColor();
+                this._updateWallpaperColor(revision).catch(error => console.error(error));
                 return GLib.SOURCE_REMOVE;
             }
         );
     }
 
-    _updateWallpaperColor() {
+    async _updateWallpaperColor(revision) {
         const clock = this._clock;
         if (!this._settings.get_boolean('auto-color')) {
+            this._wallpaperMonitor.clear();
             const color = this._settings.get_string('mid-text-color');
             clock.updateColors(() => color);
             return;
         }
 
-        const background = this._wallpaperMonitor.getBackground();
-        if (!background)
+        const background = await this._wallpaperMonitor.getBackground();
+        if (clock !== this._clock || revision !== this._colorRevision || !background)
             return;
 
         const desktop = { width: global.stage.width, height: global.stage.height };

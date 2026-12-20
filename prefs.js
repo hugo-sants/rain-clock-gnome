@@ -227,7 +227,7 @@ export default class RainClockPreferences extends ExtensionPreferences {
 
         const colorGroup = new Adw.PreferencesGroup({
             title: 'Automatic color',
-            description: 'Rain Clock samples the wallpaper behind each clock.',
+            description: 'Rain Clock samples the wallpaper behind each clock after you stop moving it.',
         });
 
         colorPage.add(colorGroup);

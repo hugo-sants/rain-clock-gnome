@@ -20,6 +20,6 @@ export const DEFAULTS = {
     },
 
     wallpaper: {
-        analysisSize: 100,
+        analysisSize: 256,
     },
 };
