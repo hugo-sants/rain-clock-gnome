@@ -23,10 +23,10 @@ export class ClockWidget {
         this._primary = null;
         this._extras = [];
         this._onCreate = onCreate;
-        this._windowCreatedId = null;
+        this._desktopSignals = [];
         this._desktopSyncId = null;
-        this._initialLayout = true;
         this._allocationId = null;
+        this._layoutId = null;
     }
 
     create(textColor) {
@@ -34,13 +34,13 @@ export class ClockWidget {
         const styleId = this._settings.get_string('style');
 
         this._primary = this._createContainer(styleId, monitor, textColor);
-        this._attachContainer(this._primary);
-        this._connectDesktopSignals();
         this._connectInitialAllocation();
 
         this._onCreate?.(this._primary.container);
 
         this._rebuildExtraMonitors(textColor);
+        this._connectDesktopSignals();
+        this._syncDesktopStack();
 
         this.update();
         this.reposition();
@@ -59,7 +59,6 @@ export class ClockWidget {
         for (const extra of this._extras)
             this._replaceStyle(extra, styleId, textColor);
 
-        this._initialLayout = true;
         this._connectInitialAllocation();
 
         this.update();
@@ -118,12 +117,13 @@ export class ClockWidget {
     }
 
     refreshMonitors(textColor) {
-        if (this._primary) {
-            this._primary.monitor = Main.layoutManager.primaryMonitor;
-            this._attachContainer(this._primary);
-        }
+        if (!this._primary)
+            return;
 
+        this._primary.monitor = Main.layoutManager.primaryMonitor;
         this._rebuildExtraMonitors(textColor);
+        this._syncDesktopStack();
+        this.update();
         this.reposition();
     }
 
@@ -131,10 +131,8 @@ export class ClockWidget {
         if (!this._primary)
             return;
 
-        if (this._initialLayout) {
-            this._queueInitialLayout();
+        if (this._allocationId || this._layoutId)
             return;
-        }
 
         this._positionCurrentWidgets();
     }
@@ -142,9 +140,6 @@ export class ClockWidget {
     destroy() {
         this._disconnectInitialAllocation();
         this._disconnectDesktopSignals();
-
-        for (const widget of [this._primary, ...this._extras])
-            this._removeContainer(widget);
 
         for (const extra of this._extras) {
             extra.style.destroy();
@@ -160,46 +155,36 @@ export class ClockWidget {
     }
 
     _connectInitialAllocation() {
-        if (!this._primary)
-            return;
+        const { clock } = this._primary;
+        this._allocationId = clock.connect('notify::allocation', () => {
+            clock.disconnect(this._allocationId);
+            this._allocationId = null;
 
-        this._allocationId = this._primary.clock.connect('notify::allocation', () => {
-            if (!this._initialLayout)
-                return;
-
-            this._initialLayout = false;
-            this._disconnectInitialAllocation();
-            this._positionCurrentWidgets();
+            // Measure styled text after allocation, without resizing during layout.
+            this._layoutId = global.compositor.get_laters().add(
+                Meta.LaterType.BEFORE_REDRAW,
+                () => {
+                    this._layoutId = null;
+                    this.reposition();
+                    return GLib.SOURCE_REMOVE;
+                }
+            );
         });
-
-        this._primary.container.queue_relayout();
-        this._primary.clock.queue_relayout();
     }
 
     _disconnectInitialAllocation() {
-        if (!this._allocationId)
-            return;
-
-        try {
-            this._primary?.clock?.disconnect(this._allocationId);
-        } catch {
-            // The clock actor may already have been destroyed.
+        if (this._allocationId) {
+            this._primary.clock.disconnect(this._allocationId);
+            this._allocationId = null;
         }
 
-        this._allocationId = null;
-    }
-
-    _queueInitialLayout() {
-        for (const widget of [this._primary, ...this._extras]) {
-            widget?.container?.queue_relayout();
-            widget?.clock?.queue_relayout();
+        if (this._layoutId) {
+            global.compositor.get_laters().remove(this._layoutId);
+            this._layoutId = null;
         }
     }
 
     _positionCurrentWidgets() {
-        if (this._initialLayout)
-            return;
-
         const position = this._settings.get_string('position');
         const marginX = this._settings.get_int('margin-x');
         const marginY = this._settings.get_int('margin-y');
@@ -214,7 +199,6 @@ export class ClockWidget {
 
     _rebuildExtraMonitors(textColor) {
         for (const extra of this._extras) {
-            this._removeContainer(extra);
             extra.style.destroy();
             extra.container.destroy();
         }
@@ -237,206 +221,65 @@ export class ClockWidget {
                 textColor
             );
 
-            this._attachContainer(widget);
-
             this._extras.push(widget);
         }
     }
 
     _connectDesktopSignals() {
-        if (this._windowCreatedId)
-            return;
-
-        this._windowCreatedId = global.display.connect('window-created', (_display, window) => {
-            if (window.get_window_type() !== Meta.WindowType.DESKTOP)
-                return;
-
-            this._scheduleDesktopSync();
-        });
-
-        // Hidamari may already have created its desktop window before this
-        // extension is enabled during session startup.
-        this._scheduleDesktopSync();
+        const schedule = () => this._scheduleDesktopSync();
+        this._desktopSignals = [
+            [global.display, global.display.connect('restacked', schedule)],
+            [global.window_manager, global.window_manager.connect('map', schedule)],
+            [global.window_manager, global.window_manager.connect('destroy', schedule)],
+        ];
     }
 
     _disconnectDesktopSignals() {
+        for (const [source, id] of this._desktopSignals)
+            source.disconnect(id);
+        this._desktopSignals = [];
+
         if (this._desktopSyncId) {
-            GLib.source_remove(this._desktopSyncId);
+            global.compositor.get_laters().remove(this._desktopSyncId);
             this._desktopSyncId = null;
         }
-
-        if (this._windowCreatedId) {
-            global.display.disconnect(this._windowCreatedId);
-            this._windowCreatedId = null;
-        }
-
-        for (const widget of [this._primary, ...this._extras])
-            this._disconnectDesktopWindow(widget);
     }
 
-    _scheduleDesktopSync(attempt = 0) {
-        // A new desktop-window event restarts the retry window. This matters
-        // when Hidamari restarts its player near the end of an earlier search.
-        if (this._desktopSyncId) {
-            if (attempt !== 0)
-                return;
+    _scheduleDesktopSync() {
+        if (this._desktopSyncId)
+            return;
 
-            GLib.source_remove(this._desktopSyncId);
-            this._desktopSyncId = null;
-        }
-
-        const maxAttempts = 80;
-        const retryInterval = 100;
-
-        this._desktopSyncId = GLib.timeout_add(GLib.PRIORITY_DEFAULT, retryInterval, () => {
-            this._desktopSyncId = null;
-
-            if (!this._primary)
+        // Read the final stack after Mutter has processed this frame's changes.
+        this._desktopSyncId = global.compositor.get_laters().add(
+            Meta.LaterType.BEFORE_REDRAW,
+            () => {
+                this._desktopSyncId = null;
+                this._syncDesktopStack();
                 return GLib.SOURCE_REMOVE;
-
-            const widgets = [this._primary, ...this._extras];
-            let missingDesktopActor = false;
-
-            for (const widget of widgets) {
-                const desktopActor = this._findDesktopActor(widget.monitor);
-                missingDesktopActor ||= !desktopActor;
-                this._attachContainer(widget, desktopActor);
             }
-
-            this._positionCurrentWidgets();
-
-            // Hidamari restarts its player process when changing wallpaper.
-            // Its new Meta.Window/WindowActor can appear after window-created.
-            if (missingDesktopActor && attempt + 1 < maxAttempts)
-                this._scheduleDesktopSync(attempt + 1);
-
-            return GLib.SOURCE_REMOVE;
-        });
+        );
     }
 
-    _findDesktopActor(monitor) {
-        const centerX = monitor.x + monitor.width / 2;
-        const centerY = monitor.y + monitor.height / 2;
+    _syncDesktopStack() {
+        const group = global.window_group;
+        let sibling = Main.layoutManager._backgroundGroup;
 
-        for (const actor of global.get_window_actors()) {
-            const metaWindow = actor.get_meta_window();
-
-            if (!metaWindow || metaWindow.get_window_type() !== Meta.WindowType.DESKTOP)
-                continue;
-
-            const rect = metaWindow.get_frame_rect();
-
-            if (
-                centerX >= rect.x && centerX < rect.x + rect.width &&
-                centerY >= rect.y && centerY < rect.y + rect.height
-            )
-                return actor;
+        // Hidamari can map the next wallpaper before retiring the previous one.
+        // Keep clocks independent of both windows, above the topmost desktop.
+        for (const actor of group.get_children()) {
+            if (actor instanceof Meta.WindowActor &&
+                actor.get_meta_window()?.get_window_type() === Meta.WindowType.DESKTOP)
+                sibling = actor;
         }
 
-        return null;
-    }
+        for (const { container } of [this._primary, ...this._extras]) {
+            if (!container.get_parent())
+                group.insert_child_above(container, sibling);
+            else if (container.get_previous_sibling() !== sibling)
+                group.set_child_above_sibling(container, sibling);
 
-    _attachContainer(widget, desktopActor = undefined) {
-        if (!widget?.container || !widget.monitor)
-            return;
-
-        const actor = desktopActor === undefined
-            ? this._findDesktopActor(widget.monitor)
-            : desktopActor;
-        const desktopWindow = actor?.get_meta_window() ?? null;
-        // Keep the clock inside the wallpaper's scene-graph branch.
-        // Application windows remain above the desktop actor naturally.
-        const targetParent = actor ?? Main.layoutManager._backgroundGroup;
-
-        if (!targetParent)
-            return;
-
-        if (widget.desktopWindow !== desktopWindow || widget.desktopActor !== actor) {
-            this._disconnectDesktopWindow(widget);
-
-            if (desktopWindow) {
-                widget.desktopWindow = desktopWindow;
-                widget.desktopUnmanagingId = desktopWindow.connect('unmanaging', () => {
-                    this._onDesktopWindowUnmanaging(widget, desktopWindow);
-                });
-            }
-
-            if (actor) {
-                widget.desktopActor = actor;
-                widget.desktopActorDestroyId = actor.connect('destroy', () => {
-                    this._onDesktopActorDestroyed(widget, actor);
-                });
-            }
+            sibling = container;
         }
-
-        if (widget.container.get_parent() !== targetParent) {
-            widget.container.get_parent()?.remove_child(widget.container);
-            targetParent.add_child(widget.container);
-        }
-    }
-
-    _disconnectDesktopWindow(widget) {
-        if (widget?.desktopWindow && widget.desktopUnmanagingId) {
-            try {
-                widget.desktopWindow.disconnect(widget.desktopUnmanagingId);
-            } catch {
-                // The desktop window may already be unmanaged.
-            }
-        }
-
-        if (widget?.desktopActor && widget.desktopActorDestroyId) {
-            try {
-                widget.desktopActor.disconnect(widget.desktopActorDestroyId);
-            } catch {
-                // The compositor actor may already be destroyed.
-            }
-        }
-
-        if (!widget)
-            return;
-
-        widget.desktopWindow = null;
-        widget.desktopUnmanagingId = null;
-        widget.desktopActor = null;
-        widget.desktopActorDestroyId = null;
-    }
-
-    _onDesktopWindowUnmanaging(widget, desktopWindow) {
-        if (widget.desktopWindow !== desktopWindow)
-            return;
-
-        this._disconnectDesktopWindow(widget);
-        this._moveContainerToBackground(widget);
-        this._positionCurrentWidgets();
-        this._scheduleDesktopSync();
-    }
-
-    _onDesktopActorDestroyed(widget, desktopActor) {
-        if (widget.desktopActor !== desktopActor)
-            return;
-
-        this._disconnectDesktopWindow(widget);
-        this._moveContainerToBackground(widget);
-        this._positionCurrentWidgets();
-        this._scheduleDesktopSync();
-    }
-
-    _moveContainerToBackground(widget) {
-        const backgroundGroup = Main.layoutManager._backgroundGroup;
-        const currentParent = widget.container.get_parent();
-
-        if (backgroundGroup && currentParent !== backgroundGroup) {
-            currentParent?.remove_child(widget.container);
-            backgroundGroup.add_child(widget.container);
-        }
-    }
-
-    _removeContainer(widget) {
-        if (!widget?.container)
-            return;
-
-        this._disconnectDesktopWindow(widget);
-        widget.container.get_parent()?.remove_child(widget.container);
     }
 
     _createContainer(styleId, monitor, textColor) {
@@ -536,20 +379,9 @@ export class ClockWidget {
 
         container.set_size(monitor.width, monitor.height);
 
-        let containerX = monitor.x;
-        let containerY = monitor.y;
-
-        if (widget.desktopActor && widget.desktopWindow) {
-            const desktopRect = widget.desktopWindow.get_frame_rect();
-            containerX -= desktopRect.x;
-            containerY -= desktopRect.y;
-        }
-
-        container.set_position(Math.round(containerX), Math.round(containerY));
+        container.set_position(Math.round(monitor.x), Math.round(monitor.y));
 
         const { width, height } = this._getClockSize(clock);
-
-        
         clock.set_size(width, height);
 
         let x;
