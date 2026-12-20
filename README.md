@@ -71,7 +71,12 @@ formats keep their existing layout.
 
 ### Automatic text color
 
-Rain Clock samples the area behind each clock independently on each monitor.
+In **Appearance → Automatic color**, turn off **Automatic text color** to
+choose a **Fixed text color**. Rain Clock remembers this color separately
+from the automatic palette. Individual colors take priority in both modes.
+
+With automatic color enabled, Rain Clock samples the area behind each clock
+independently on each monitor.
 Moving the clock updates its color 250 ms after the last adjustment.
 Under **General**, adjust **Extra area around the clock** to expand the sample
 on all sides and **Luminance threshold** to set the two brightness limits.

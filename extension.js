@@ -40,7 +40,7 @@ export default class RainClockExtension extends Extension {
             });
         }, schedule, desktops => this._hidamari.sync(desktops));
 
-        this._clock.create(this._settings.get_string('mid-text-color'));
+        this._clock.create(this._initialTextColor());
 
         this._settingsChangedId = this._settings.connect('changed', (_settings, key) => {
             this._onSettingsChanged(key);
@@ -106,6 +106,16 @@ export default class RainClockExtension extends Extension {
         this._settings = null;
     }
 
+    _initialTextColor() {
+        if (!this._settings.get_boolean('auto-color')) {
+            const fixed = this._settings.get_string('fixed-text-color');
+            if (/^#[0-9a-f]{6}$/i.test(fixed))
+                return fixed;
+        }
+
+        return this._settings.get_string('mid-text-color');
+    }
+
     _onSettingsChanged(key) {
         if (Object.hasOwn(PART_COLORS, key)) {
             this._clock?.update();
@@ -120,6 +130,7 @@ export default class RainClockExtension extends Extension {
 
         if (
             key === 'auto-color' ||
+            (key === 'fixed-text-color' && !this._settings.get_boolean('auto-color')) ||
             key === 'center-region-size' ||
             key === 'dark-threshold' ||
             key === 'light-threshold' ||
@@ -175,8 +186,9 @@ export default class RainClockExtension extends Extension {
         if (!this._settings.get_boolean('auto-color')) {
             this._wallpaperMonitor.clear();
             this._hidamari.reset();
+            const color = this._initialTextColor();
             for (const widget of regions)
-                clock.setColor(widget, this._settings.get_string('mid-text-color'));
+                clock.setColor(widget, color);
             return;
         }
 

@@ -113,6 +113,12 @@
       <description>Choose a text color based on the wallpaper behind each clock.</description>
     </key>
 
+    <key name="fixed-text-color" type="s">
+      <default>''</default>
+      <summary>Fixed text color</summary>
+      <description>When automatic color is off, use this #RRGGBB color. An empty value keeps the previous mid text color behavior.</description>
+    </key>
+
     <key name="center-region-size" type="d">
       <default>0.20</default>
       <summary>Extra area around the clock</summary>

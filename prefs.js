@@ -207,11 +207,30 @@ export default class RainClockPreferences extends ExtensionPreferences {
             with_alpha: false,
         });
 
+        const fixedRow = this._addColorEntry(
+            colorGroup,
+            settings,
+            colorDialog,
+            'fixed-text-color',
+            'Fixed text color',
+            'Used for all parts without an individual color.',
+            'mid-text-color'
+        );
+
+        settings.bind(
+            'auto-color',
+            fixedRow,
+            'sensitive',
+            Gio.SettingsBindFlags.GET | Gio.SettingsBindFlags.INVERT_BOOLEAN
+        );
+
         const colorsGroup = new Adw.PreferencesGroup({
             title: 'Color palette',
         });
 
         appearancePage.add(colorsGroup);
+
+        settings.bind('auto-color', colorsGroup, 'sensitive', Gio.SettingsBindFlags.GET);
 
         this._addColorEntry(
             colorsGroup,
@@ -482,7 +501,8 @@ export default class RainClockPreferences extends ExtensionPreferences {
         colorDialog,
         key,
         title,
-        subtitle
+        subtitle,
+        fallbackKey = null
     ) {
         const row = new Adw.ActionRow({
             title,
@@ -491,25 +511,31 @@ export default class RainClockPreferences extends ExtensionPreferences {
 
         const button = new Gtk.ColorDialogButton({
             dialog: colorDialog,
+            valign: Gtk.Align.CENTER,
+            tooltip_text: title,
         });
-        
-        button.set_valign(Gtk.Align.CENTER);
-        button.set_hexpand(false);
-        button.set_vexpand(false);
 
-        button.set_rgba(
-            this._hexToRgba(settings.get_string(key))
-        );
+        const readColor = () => settings.get_string(key) ||
+            (fallbackKey && settings.get_string(fallbackKey)) || '#282828';
+        const sync = () => {
+            const color = readColor();
+            if (this._rgbaToHex(button.get_rgba()) !== color.toLowerCase())
+                button.set_rgba(this._hexToRgba(color));
+        };
 
+        button.set_rgba(this._hexToRgba(readColor()));
         button.connect('notify::rgba', () => {
-            const rgba = button.get_rgba();
-            const value = this._rgbaToHex(rgba);
-
-            settings.set_string(key, value);
+            const value = this._rgbaToHex(button.get_rgba());
+            if (value !== readColor().toLowerCase())
+                settings.set_string(key, value);
         });
-        row.add_suffix(button);
+        settings.connect(`changed::${key}`, sync);
+        if (fallbackKey)
+            settings.connect(`changed::${fallbackKey}`, sync);
 
+        row.add_suffix(button);
         group.add(row);
+        return row;
     }
 
     _hexToRgba(hex) {
