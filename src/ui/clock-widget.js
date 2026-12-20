@@ -82,6 +82,9 @@ export class ClockWidget {
         if (!force && this._minute === minute && this._timezone === now.getTimezoneOffset())
             return;
 
+        const localDate = now.toDateString();
+        const dayChanged = this._localDate !== undefined && this._localDate !== localDate;
+        this._localDate = localDate;
         this._minute = minute;
         this._timezone = now.getTimezoneOffset();
         const data = formatClock(now, this._settings, this._defaults.timeChar);
@@ -89,6 +92,9 @@ export class ClockWidget {
 
         for (const extra of this._extras)
             extra.style.update(data);
+
+        if (dayChanged)
+            this.reposition();
     }
 
     refreshMonitors() {
@@ -360,8 +366,8 @@ export class ClockWidget {
 
         container.set_position(Math.round(monitor.x), Math.round(monitor.y));
 
+        // Let FixedLayout follow the natural size as the weekday and date change.
         const { width, height } = this._getClockSize(clock);
-        clock.set_size(width, height);
 
         let x;
         let y;
