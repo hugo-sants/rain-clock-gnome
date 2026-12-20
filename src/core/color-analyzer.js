@@ -48,17 +48,27 @@ function linear(channel) {
     return value <= 0.04045 ? value / 12.92 : ((value + 0.055) / 1.055) ** 2.4;
 }
 
-export function getLuminance(background, clock, monitor, desktop, padding) {
-    const { mode, image, shading } = background;
+export function rgbLuminance(r, g, b) {
+    return 0.2126 * linear(r) + 0.7152 * linear(g) + 0.0722 * linear(b);
+}
+
+export function getSampleBounds(clock, monitor, padding) {
     const dx = clock.width * padding / 2;
     const dy = clock.height * padding / 2;
     const left = Math.max(0, clock.x - dx);
     const top = Math.max(0, clock.y - dy);
     const right = Math.min(monitor.width, clock.x + clock.width + dx);
     const bottom = Math.min(monitor.height, clock.y + clock.height + dy);
-    if (right <= left || bottom <= top)
+    return right > left && bottom > top ? { left, top, right, bottom } : null;
+}
+
+export function getLuminance(background, clock, monitor, desktop, padding) {
+    const region = getSampleBounds(clock, monitor, padding);
+    if (!region)
         return null;
 
+    const { left, top, right, bottom } = region;
+    const { mode, image, shading } = background;
     const bounds = image && imageBounds(image, mode, monitor, desktop);
     const primary = backgroundColor(background.primary);
     const secondary = backgroundColor(background.secondary);
@@ -101,8 +111,7 @@ export function getLuminance(background, clock, monitor, desktop, padding) {
         }
     }
 
-    const [r, g, b] = rgb.map(total => linear(total / (cols * rows)));
-    return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+    return rgbLuminance(...rgb.map(total => total / (cols * rows)));
 }
 
 export class WallpaperColorAnalyzer {
@@ -110,16 +119,29 @@ export class WallpaperColorAnalyzer {
         this._settings = settings;
     }
 
+    get padding() {
+        return Math.max(0, Math.min(1, this._settings.get_double('center-region-size')));
+    }
+
     getTextColor(background, clock, monitor, desktop) {
-        const padding = Math.max(0, Math.min(1, this._settings.get_double('center-region-size')));
-        const luminance = getLuminance(background, clock, monitor, desktop, padding);
+        return this.colorFor(getLuminance(background, clock, monitor, desktop, this.padding));
+    }
+
+    colorFor(luminance, previous = null) {
         if (luminance === null)
             return null;
 
-        if (luminance < this._settings.get_double('dark-threshold'))
-            return this._settings.get_string('light-text-color');
-        if (luminance >= this._settings.get_double('light-threshold'))
-            return this._settings.get_string('dark-text-color');
+        const dark = this._settings.get_double('dark-threshold');
+        const light = this._settings.get_double('light-threshold');
+        const lightText = this._settings.get_string('light-text-color');
+        const darkText = this._settings.get_string('dark-text-color');
+
+        // Keep the current video color when brightness hovers near a threshold.
+        const band = previous ? Math.max(0, Math.min(0.03, (light - dark) / 4)) : 0;
+        if (luminance < dark + (previous === lightText ? band : -Math.min(band, dark / 2)))
+            return lightText;
+        if (luminance >= light + (previous === darkText ? -band : Math.min(band, 1 - light)))
+            return darkText;
         return this._settings.get_string('mid-text-color');
     }
 }

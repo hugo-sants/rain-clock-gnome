@@ -17,13 +17,14 @@ const MONTHS = [
 ];
 
 export class ClockWidget {
-    constructor(settings, defaults, onCreate, onPositioned) {
+    constructor(settings, defaults, onCreate, onPositioned, onDesktops) {
         this._settings = settings;
         this._defaults = defaults;
         this._primary = null;
         this._extras = [];
         this._onCreate = onCreate;
         this._onPositioned = onPositioned;
+        this._onDesktops = onDesktops;
         this._desktopSignals = [];
         this._desktopSyncId = null;
         this._allocationId = null;
@@ -66,21 +67,19 @@ export class ClockWidget {
         this.reposition();
     }
 
-    updateColors(pickColor) {
+    get colorRegions() {
         if (!this._primary || this._allocationId || this._layoutId)
+            return [];
+
+        return [this._primary, ...this._extras].filter(widget => widget.monitor);
+    }
+
+    setColor(widget, color) {
+        if (!color || color === widget.textColor)
             return;
 
-        for (const widget of [this._primary, ...this._extras]) {
-            if (!widget.monitor)
-                continue;
-
-            const color = pickColor(widget.clock, widget.monitor);
-            if (!color || color === widget.textColor)
-                continue;
-
-            widget.style.updateColor(color);
-            widget.textColor = color;
-        }
+        widget.style.updateColor(color);
+        widget.textColor = color;
     }
 
     update() {
@@ -271,16 +270,18 @@ export class ClockWidget {
 
     _syncDesktopStack() {
         const group = global.window_group;
-        let sibling = Main.layoutManager._backgroundGroup;
+        const desktops = [];
 
         // Hidamari can map the next wallpaper before retiring the previous one.
         // Keep clocks independent of both windows, above the topmost desktop.
         for (const actor of group.get_children()) {
             if (actor instanceof Meta.WindowActor &&
                 actor.get_meta_window()?.get_window_type() === Meta.WindowType.DESKTOP)
-                sibling = actor;
+                desktops.push(actor);
         }
 
+        this._onDesktops(desktops);
+        let sibling = desktops.at(-1) ?? Main.layoutManager._backgroundGroup;
         for (const { container } of [this._primary, ...this._extras]) {
             if (!container.get_parent())
                 group.insert_child_above(container, sibling);

@@ -16,7 +16,7 @@ Configurable GNOME Shell clock focused on desktop-oriented layouts, multiple vis
 - Multi-monitor support
 - 12-hour and 24-hour time formats
 - Text and numeric date formats
-- Text color automatically adjusted to the wallpaper
+- Automatic text color for static wallpapers and Hidamari videos
 - Custom text colors
 
 ## Installation
@@ -65,6 +65,12 @@ gnome-extensions prefs rainclock@hugo-sants.github.com
 Rain Clock samples the area behind each clock independently on each monitor.
 Moving the clock updates its color 250 ms after the last adjustment.
 The extra area setting expands the sample on all sides.
+
+When Hidamari is playing, Rain Clock samples the video texture at 32 × 32 pixels
+about once per second, less often when the image stays still. It uses the same
+palette and brightness thresholds as static wallpapers. The sample stays in
+memory and excludes the clock and other windows. If the video texture is
+unavailable, Rain Clock uses the GNOME background.
 
 ## Credits
 
