@@ -1,135 +1,125 @@
-import GdkPixbuf from 'gi://GdkPixbuf';
+function backgroundColor(value) {
+    // GNOME stores colors with either 8 or 16 bits per channel.
+    if (!/^#(?:[a-f0-9]{3}|[a-f0-9]{6}|[a-f0-9]{12})$/i.test(value))
+        return [0, 0, 0];
 
-export class WallpaperColorAnalyzer {
-    constructor(settings, defaults) {
-        this._settings = settings;
-        this._defaults = defaults;
-    }
+    const digits = (value.length - 1) / 3;
+    return [0, 1, 2].map(i => {
+        const channel = value.slice(1 + i * digits, 1 + (i + 1) * digits);
+        return parseInt(channel, 16) * 255 / (16 ** digits - 1);
+    });
+}
 
-    getTextColor(path) {
-        const color = this._getCenterColor(path);
+function imageBounds(image, mode, monitor, desktop) {
+    const { width, height } = monitor;
+    if (mode === 'stretched')
+        return { x: 0, y: 0, width, height };
 
-        if (!color)
-            return null;
+    if (mode === 'spanned')
+        return { x: -monitor.x, y: -monitor.y, width: desktop.width, height: desktop.height };
 
-        const darkThreshold = this._settings.get_double('dark-threshold');
-        const lightThreshold = this._settings.get_double('light-threshold');
-
-        const darkColor = this._settings.get_string('dark-text-color');
-        const midColor = this._settings.get_string('mid-text-color');
-        const lightColor = this._settings.get_string('light-text-color');
-
-        let textColor = midColor;
-
-        if (color.luminance < darkThreshold)
-            textColor = lightColor;
-        else if (color.luminance >= lightThreshold)
-            textColor = darkColor;
-
+    if (mode === 'wallpaper') {
+        // Mutter anchors the pattern at the desktop center in texture coordinates.
+        const x = (desktop.width - image.sourceWidth) / 2 - monitor.x;
+        const y = (desktop.height - image.sourceHeight) / 2 - monitor.y;
         return {
-            ...color,
-            textColor,
+            x: x * width / image.sourceWidth,
+            y: y * height / image.sourceHeight,
+            width,
+            height,
         };
     }
 
-    _getCenterColor(path) {
-        try {
-            const analysisSize = this._defaults.wallpaper.analysisSize;
-            const pixbuf = GdkPixbuf.Pixbuf.new_from_file_at_scale(
-                path,
-                analysisSize,
-                analysisSize,
-                false
-            );
+    let scale = 1;
+    const sx = width / image.sourceWidth;
+    const sy = height / image.sourceHeight;
+    if (mode === 'zoom')
+        scale = Math.max(sx, sy);
+    else if (mode === 'scaled')
+        scale = Math.min(sx, sy);
 
-            if (!pixbuf)
-                return null;
+    const w = image.sourceWidth * scale;
+    const h = image.sourceHeight * scale;
+    return { x: (width - w) / 2, y: (height - h) / 2, width: w, height: h };
+}
 
-            const width = pixbuf.get_width();
-            const height = pixbuf.get_height();
-            const rowstride = pixbuf.get_rowstride();
-            const channels = pixbuf.get_n_channels();
-            const pixels = pixbuf.get_pixels();
+function linear(channel) {
+    const value = channel / 255;
+    return value <= 0.04045 ? value / 12.92 : ((value + 0.055) / 1.055) ** 2.4;
+}
 
-            const regionSize = Math.max(
-                0.01,
-                Math.min(
-                    1.0,
-                    this._settings.get_double('center-region-size')
-                )
-            );
+export function getLuminance(background, clock, monitor, desktop, padding) {
+    const { mode, image, shading } = background;
+    const dx = clock.width * padding / 2;
+    const dy = clock.height * padding / 2;
+    const left = Math.max(0, clock.x - dx);
+    const top = Math.max(0, clock.y - dy);
+    const right = Math.min(monitor.width, clock.x + clock.width + dx);
+    const bottom = Math.min(monitor.height, clock.y + clock.height + dy);
+    if (right <= left || bottom <= top)
+        return null;
 
-            const regionWidth = Math.max(
-                1,
-                Math.round(width * regionSize)
-            );
+    const bounds = image && imageBounds(image, mode, monitor, desktop);
+    const primary = backgroundColor(background.primary);
+    const secondary = backgroundColor(background.secondary);
+    const rgb = [0, 0, 0];
 
-            const regionHeight = Math.max(
-                1,
-                Math.round(height * regionSize)
-            );
+    // Sample in screen space so cropping, borders and partial visibility are respected.
+    const cols = Math.min(48, Math.ceil(right - left));
+    const rows = Math.min(48, Math.ceil(bottom - top));
+    for (let j = 0; j < rows; j++) {
+        const y = top + (j + 0.5) * (bottom - top) / rows;
+        for (let i = 0; i < cols; i++) {
+            const x = left + (i + 0.5) * (right - left) / cols;
+            let alpha = 0;
+            if (image) {
+                let u = (x - bounds.x) / bounds.width;
+                let v = (y - bounds.y) / bounds.height;
+                if (mode === 'wallpaper') {
+                    u -= Math.floor(u);
+                    v -= Math.floor(v);
+                }
 
-            const startX = Math.floor((width - regionWidth) / 2);
-            const startY = Math.floor((height - regionHeight) / 2);
-
-            let totalR = 0;
-            let totalG = 0;
-            let totalB = 0;
-            let count = 0;
-
-            for (let y = startY; y < startY + regionHeight; y++) {
-                const rowStart = y * rowstride;
-
-                for (let x = startX; x < startX + regionWidth; x++) {
-                    const offset = rowStart + x * channels;
-
-                    totalR += pixels[offset];
-                    totalG += pixels[offset + 1];
-                    totalB += pixels[offset + 2];
-                    count++;
+                if (u >= 0 && u < 1 && v >= 0 && v < 1) {
+                    const offset = Math.floor(v * image.height) * image.stride +
+                        Math.floor(u * image.width) * image.channels;
+                    alpha = image.channels === 4 ? image.pixels[offset + 3] / 255 : 1;
+                    for (let c = 0; c < 3; c++)
+                        rgb[c] += image.pixels[offset + c] * alpha;
                 }
             }
 
-            if (!count)
-                return null;
-
-            const r = Math.round(totalR / count);
-            const g = Math.round(totalG / count);
-            const b = Math.round(totalB / count);
-
-            return {
-                r,
-                g,
-                b,
-                luminance: this._getLuminance(r, g, b),
-            };
-        } catch (error) {
-            console.error(`[RainClock] Wallpaper analysis failed: ${error.message}`);
-            return null;
+            if (alpha < 1) {
+                let mix = 0;
+                if (shading === 'horizontal')
+                    mix = x / monitor.width;
+                else if (shading === 'vertical')
+                    mix = y / monitor.height;
+                for (let c = 0; c < 3; c++)
+                    rgb[c] += (primary[c] + (secondary[c] - primary[c]) * mix) * (1 - alpha);
+            }
         }
     }
 
-    _getLuminance(r, g, b) {
-        r /= 255;
-        g /= 255;
-        b /= 255;
+    const [r, g, b] = rgb.map(total => linear(total / (cols * rows)));
+    return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+}
 
-        r = r <= 0.03928
-            ? r / 12.92
-            : Math.pow((r + 0.055) / 1.055, 2.4);
+export class WallpaperColorAnalyzer {
+    constructor(settings) {
+        this._settings = settings;
+    }
 
-        g = g <= 0.03928
-            ? g / 12.92
-            : Math.pow((g + 0.055) / 1.055, 2.4);
+    getTextColor(background, clock, monitor, desktop) {
+        const padding = Math.max(0, Math.min(1, this._settings.get_double('center-region-size')));
+        const luminance = getLuminance(background, clock, monitor, desktop, padding);
+        if (luminance === null)
+            return null;
 
-        b = b <= 0.03928
-            ? b / 12.92
-            : Math.pow((b + 0.055) / 1.055, 2.4);
-
-        return (
-            0.2126 * r +
-            0.7152 * g +
-            0.0722 * b
-        );
+        if (luminance < this._settings.get_double('dark-threshold'))
+            return this._settings.get_string('light-text-color');
+        if (luminance >= this._settings.get_double('light-threshold'))
+            return this._settings.get_string('dark-text-color');
+        return this._settings.get_string('mid-text-color');
     }
 }

@@ -227,7 +227,7 @@ export default class RainClockPreferences extends ExtensionPreferences {
 
         const colorGroup = new Adw.PreferencesGroup({
             title: 'Automatic color',
-            description: 'Rain Clock analyzes the center of the current wallpaper.',
+            description: 'Rain Clock samples the wallpaper behind each clock.',
         });
 
         colorPage.add(colorGroup);
@@ -247,8 +247,8 @@ export default class RainClockPreferences extends ExtensionPreferences {
         colorGroup.add(autoColorRow);
 
         const regionRow = new Adw.SpinRow({
-            title: 'Center region (%)',
-            subtitle: 'Percentage of the wallpaper width and height analyzed around the center.',
+            title: 'Extra area around the clock (%)',
+            subtitle: 'A value of 20% adds 10% on each side of the clock.',
             adjustment: new Gtk.Adjustment({
                 lower: 1,
                 upper: 100,
@@ -295,7 +295,7 @@ export default class RainClockPreferences extends ExtensionPreferences {
 
         const lightThresholdRow = new Adw.SpinRow({
             title: 'Light threshold',
-            subtitle: 'Above this value the dark text color is used.',
+            subtitle: 'At or above this value the dark text color is used.',
             adjustment: new Gtk.Adjustment({
                 lower: 0,
                 upper: 1,

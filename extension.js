@@ -13,15 +13,14 @@ export default class RainClockExtension extends Extension {
     enable() {
         this._settings = this.getSettings();
 
-        this._textColor = this._settings.get_string('mid-text-color');
         this._colorUpdateTimeoutId = null;
 
         this._stylesheetFile = this.dir.get_child('stylesheet.css');
         this._loadStylesheet();
 
-        this._colorAnalyzer = new WallpaperColorAnalyzer(this._settings, DEFAULTS);
+        this._colorAnalyzer = new WallpaperColorAnalyzer(this._settings);
 
-        this._wallpaperMonitor = new WallpaperMonitor().connect(() => {
+        this._wallpaperMonitor = new WallpaperMonitor(DEFAULTS.wallpaper.analysisSize, () => {
             this._scheduleWallpaperColorUpdate();
         });
 
@@ -35,16 +34,16 @@ export default class RainClockExtension extends Extension {
                 this._fadeInTimeoutId = null;
                 return GLib.SOURCE_REMOVE;
             });
-        });
+        }, () => this._updateWallpaperColor());
 
-        this._clock.create(this._textColor);
+        this._clock.create(this._settings.get_string('mid-text-color'));
 
         this._settingsChangedId = this._settings.connect('changed', (_settings, key) => {
             this._onSettingsChanged(key);
         });
 
         this._monitorsChangedId = Main.layoutManager.connect('monitors-changed', () => {
-            this._clock.refreshMonitors(this._textColor);
+            this._clock.refreshMonitors();
         });
 
         this._clockTimerId = GLib.timeout_add_seconds(GLib.PRIORITY_DEFAULT, 1, () => {
@@ -54,8 +53,6 @@ export default class RainClockExtension extends Extension {
             this._clock.update();
             return GLib.SOURCE_CONTINUE;
         });
-
-        this._updateWallpaperColor();
     }
 
     disable() {
@@ -98,10 +95,7 @@ export default class RainClockExtension extends Extension {
 
     _onSettingsChanged(key) {
         if (key === 'style' || key === 'clock-scale') {
-            this._clock?.setStyle(
-                this._settings.get_string('style'),
-                this._textColor
-            );
+            this._clock?.setStyle(this._settings.get_string('style'));
 
             return;
         }
@@ -140,10 +134,8 @@ export default class RainClockExtension extends Extension {
         if (!this._clock || !this._colorAnalyzer)
             return;
 
-        if (this._colorUpdateTimeoutId) {
+        if (this._colorUpdateTimeoutId)
             GLib.source_remove(this._colorUpdateTimeoutId);
-            this._colorUpdateTimeoutId = null;
-        }
 
         this._colorUpdateTimeoutId = GLib.timeout_add(
             GLib.PRIORITY_DEFAULT,
@@ -151,46 +143,27 @@ export default class RainClockExtension extends Extension {
             () => {
                 this._colorUpdateTimeoutId = null;
 
-                if (!this._clock || !this._colorAnalyzer)
-                    return GLib.SOURCE_REMOVE;
-
                 this._updateWallpaperColor();
-
                 return GLib.SOURCE_REMOVE;
             }
         );
     }
 
     _updateWallpaperColor() {
-        if (!this._clock || !this._colorAnalyzer)
-            return;
-
+        const clock = this._clock;
         if (!this._settings.get_boolean('auto-color')) {
-            this._setTextColor(this._settings.get_string('mid-text-color'));
+            const color = this._settings.get_string('mid-text-color');
+            clock.updateColors(() => color);
             return;
         }
 
-        const path = this._wallpaperMonitor.getPath();
-
-        if (!path)
+        const background = this._wallpaperMonitor.getBackground();
+        if (!background)
             return;
 
-        const result = this._colorAnalyzer.getTextColor(path);
-
-        if (!result)
-            return;
-
-        this._setTextColor(result.textColor);
-
-    }
-
-    _setTextColor(color) {
-        if (color === this._textColor)
-            return;
-
-        this._textColor = color;
-        this._clock.updateColor(color);
-
+        const desktop = { width: global.stage.width, height: global.stage.height };
+        clock.updateColors((actor, monitor) =>
+            this._colorAnalyzer.getTextColor(background, actor, monitor, desktop));
     }
 
     _loadStylesheet() {

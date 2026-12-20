@@ -68,13 +68,13 @@
     <key name="auto-color" type="b">
       <default>true</default>
       <summary>Automatic text color</summary>
-      <description>Choose a grayscale text color from the center of the current wallpaper.</description>
+      <description>Choose a text color based on the wallpaper behind each clock.</description>
     </key>
 
     <key name="center-region-size" type="d">
       <default>0.20</default>
-      <summary>Center analysis region</summary>
-      <description>Fraction of the wallpaper width and height analyzed around the center.</description>
+      <summary>Extra area around the clock</summary>
+      <description>Fraction added to the clock width and height, split equally between opposite sides.</description>
     </key>
 
     <key name="dark-threshold" type="d">
@@ -86,7 +86,7 @@
     <key name="light-threshold" type="d">
       <default>0.80</default>
       <summary>Light threshold</summary>
-      <description>Above this luminance value, use the dark text color.</description>
+      <description>At or above this luminance value, use the dark text color.</description>
     </key>
 
     <key name="dark-text-color" type="s">

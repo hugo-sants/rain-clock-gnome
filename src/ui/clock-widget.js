@@ -17,12 +17,13 @@ const MONTHS = [
 ];
 
 export class ClockWidget {
-    constructor(settings, defaults, onCreate) {
+    constructor(settings, defaults, onCreate, onPositioned) {
         this._settings = settings;
         this._defaults = defaults;
         this._primary = null;
         this._extras = [];
         this._onCreate = onCreate;
+        this._onPositioned = onPositioned;
         this._desktopSignals = [];
         this._desktopSyncId = null;
         this._allocationId = null;
@@ -48,16 +49,16 @@ export class ClockWidget {
         return this._primary;
     }
 
-    setStyle(styleId, textColor) {
+    setStyle(styleId) {
         if (!this._primary)
             return;
 
         this._disconnectInitialAllocation();
 
-        this._replaceStyle(this._primary, styleId, textColor);
+        this._replaceStyle(this._primary, styleId);
 
         for (const extra of this._extras)
-            this._replaceStyle(extra, styleId, textColor);
+            this._replaceStyle(extra, styleId);
 
         this._connectInitialAllocation();
 
@@ -65,14 +66,21 @@ export class ClockWidget {
         this.reposition();
     }
 
-    updateColor(textColor) {
-        if (!this._primary)
+    updateColors(pickColor) {
+        if (!this._primary || this._allocationId || this._layoutId)
             return;
 
-        this._primary.style.updateColor(textColor);
+        for (const widget of [this._primary, ...this._extras]) {
+            if (!widget.monitor)
+                continue;
 
-        for (const extra of this._extras)
-            extra.style.updateColor(textColor);
+            const color = pickColor(widget.clock, widget.monitor);
+            if (!color || color === widget.textColor)
+                continue;
+
+            widget.style.updateColor(color);
+            widget.textColor = color;
+        }
     }
 
     update() {
@@ -116,12 +124,12 @@ export class ClockWidget {
             extra.style.update(data);
     }
 
-    refreshMonitors(textColor) {
+    refreshMonitors() {
         if (!this._primary)
             return;
 
         this._primary.monitor = Main.layoutManager.primaryMonitor;
-        this._rebuildExtraMonitors(textColor);
+        this._rebuildExtraMonitors(this._primary.textColor);
         this._syncDesktopStack();
         this.update();
         this.reposition();
@@ -135,6 +143,7 @@ export class ClockWidget {
             return;
 
         this._positionCurrentWidgets();
+        this._onPositioned();
     }
 
     destroy() {
@@ -307,16 +316,17 @@ export class ClockWidget {
             clock,
             style,
             monitor,
+            textColor,
         };
     }
 
-    _replaceStyle(widget, styleId, textColor) {
+    _replaceStyle(widget, styleId) {
         const oldStyle = widget.style;
 
         const style = createStyle(styleId, this._defaults);
         const clock = style.create(
             this._getScaledMonitorHeight(widget.monitor),
-            textColor
+            widget.textColor
         );
 
         widget.container.remove_child(widget.clock);

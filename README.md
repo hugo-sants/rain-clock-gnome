@@ -60,6 +60,11 @@ Open the preferences through the Extensions application or:
 gnome-extensions prefs rainclock@hugo-sants.github.com
 ```
 
+### Automatic text color
+
+Rain Clock samples the area behind each clock independently on each monitor.
+The extra area setting expands the sample on all sides.
+
 ## Credits
 
 - Visual references: Mond and Summit Rainmeter skins
