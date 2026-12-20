@@ -65,6 +65,48 @@
       <description>text = 01 MAY 2026; numeric = 01.05.2026.</description>
     </key>
 
+    <key name="saved-part-colors" type="a{ss}">
+      <default>{}</default>
+      <summary>Saved individual colors</summary>
+      <description>Remember the last color of each disabled part for preview and reuse.</description>
+    </key>
+
+    <key name="weekday-color" type="s">
+      <default>''</default>
+      <summary>Day of the week color</summary>
+      <description>Use a fixed #RRGGBB color or leave empty to follow the clock color.</description>
+    </key>
+
+    <key name="day-color" type="s">
+      <default>''</default>
+      <summary>Day of the month color</summary>
+      <description>Use a fixed #RRGGBB color or leave empty to follow the clock color.</description>
+    </key>
+
+    <key name="month-color" type="s">
+      <default>''</default>
+      <summary>Month color</summary>
+      <description>Use a fixed #RRGGBB color or leave empty to follow the clock color.</description>
+    </key>
+
+    <key name="year-color" type="s">
+      <default>''</default>
+      <summary>Year color</summary>
+      <description>Use a fixed #RRGGBB color or leave empty to follow the clock color.</description>
+    </key>
+
+    <key name="hour-color" type="s">
+      <default>''</default>
+      <summary>Hour color</summary>
+      <description>Use a fixed #RRGGBB color or leave empty to follow the clock color.</description>
+    </key>
+
+    <key name="minute-color" type="s">
+      <default>''</default>
+      <summary>Minute color</summary>
+      <description>Use a fixed #RRGGBB color or leave empty to follow the clock color.</description>
+    </key>
+
     <key name="auto-color" type="b">
       <default>true</default>
       <summary>Automatic text color</summary>

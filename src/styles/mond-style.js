@@ -37,9 +37,9 @@ export class MondStyle extends BaseStyle {
         if (!this._root)
             return;
 
-        this._dayLabel.set_text(data.day);
-        this._dateLabel.set_text(data.date);
-        this._timeLabel.set_text(data.time);
+        this._setText(this._dayLabel, data.weekday);
+        this._setText(this._dateLabel, data.date);
+        this._setText(this._timeLabel, data.time);
     }
 
     updateColor(textColor) {

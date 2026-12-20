@@ -10,6 +10,7 @@ export class BaseStyle {
         this._root = null;
         this._monitorHeight = defaults.scaling.baseHeight;
         this._textColor = '#282828';
+        this._labelColors = new Map();
     }
 
     create(monitorHeight, textColor) {
@@ -23,8 +24,46 @@ export class BaseStyle {
     }
 
     destroy() {
+        for (const [label, state] of this._labelColors)
+            label.disconnect(state.signal);
+        this._labelColors.clear();
         this._root?.destroy();
         this._root = null;
+    }
+
+    _setText(label, markup) {
+        const text = label.clutter_text;
+        let state = this._labelColors.get(label);
+        if (!markup.includes('<span ')) {
+            if (state) {
+                label.disconnect(state.signal);
+                text.set_attributes(state.base);
+                this._labelColors.delete(label);
+            }
+            label.set_text(markup);
+            return;
+        }
+
+        const [, colors, value] = Pango.parse_markup(markup, -1, '');
+        label.set_text(value);
+        if (!state) {
+            state = { base: text.get_attributes() };
+            this._labelColors.set(label, state);
+            state.signal = label.connect_after('style-changed', () => {
+                state.base = text.get_attributes();
+                this._applyColors(text, state);
+            });
+        }
+        state.colors = colors;
+        this._applyColors(text, state);
+    }
+
+    _applyColors(text, { base, colors }) {
+        // St.Label also sets a foreground at index zero. Replace only the colored ranges.
+        const attrs = base?.copy() ?? new Pango.AttrList();
+        for (const attr of colors.get_attributes())
+            attrs.change(attr);
+        text.set_attributes(attrs);
     }
 
     _buildStyles(monitorHeight, textColor) {

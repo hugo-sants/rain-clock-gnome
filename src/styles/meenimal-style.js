@@ -6,31 +6,6 @@ import St from 'gi://St';
 
 import { BaseStyle } from './base-style.js';
 
-const MONTHS = [
-    'JANUARY',
-    'FEBRUARY',
-    'MARCH',
-    'APRIL',
-    'MAY',
-    'JUNE',
-    'JULY',
-    'AUGUST',
-    'SEPTEMBER',
-    'OCTOBER',
-    'NOVEMBER',
-    'DECEMBER'
-];
-
-const WEEKDAYS = [
-    'SUNDAY',
-    'MONDAY',
-    'TUESDAY',
-    'WEDNESDAY',
-    'THURSDAY',
-    'FRIDAY',
-    'SATURDAY'
-];
-
 export class MeenimalStyle extends BaseStyle {
 
     create(monitorHeight, textColor) {
@@ -148,21 +123,10 @@ export class MeenimalStyle extends BaseStyle {
         if (!this._root)
             return;
 
-        const now = new Date();
-
-        this._hourLabel.set_text(
-            String(now.getHours()).padStart(2, '0')
-        );
-
-        this._minuteLabel.set_text(
-            String(now.getMinutes()).padStart(2, '0')
-        );
-
-        this._weekdayLabel.set_text(WEEKDAYS[now.getDay()]);
-
-        this._dateLabel.set_text(
-            `${MONTHS[now.getMonth()]} ${now.getDate()}`
-        );
+        this._setText(this._hourLabel, data.hour);
+        this._setText(this._minuteLabel, data.minute);
+        this._setText(this._weekdayLabel, data.weekday);
+        this._setText(this._dateLabel, data.date);
 
         this._minuteContainer.translation_y = this._numberOffset;
 

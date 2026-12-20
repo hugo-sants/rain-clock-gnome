@@ -5,16 +5,7 @@ import St from 'gi://St';
 
 import * as Main from 'resource:///org/gnome/shell/ui/main.js';
 import { createStyle } from '../styles/style-registry.js';
-
-const DAYS = [
-    'SUNDAY', 'MONDAY', 'TUESDAY', 'WEDNESDAY',
-    'THURSDAY', 'FRIDAY', 'SATURDAY'
-];
-
-const MONTHS = [
-    'JAN', 'FEB', 'MAR', 'APR', 'MAY', 'JUN',
-    'JUL', 'AUG', 'SEP', 'OCT', 'NOV', 'DEC'
-];
+import { formatClock } from '../clock-parts.js';
 
 export class ClockWidget {
     constructor(settings, defaults, onCreate, onPositioned, onDesktops) {
@@ -82,41 +73,18 @@ export class ClockWidget {
         widget.textColor = color;
     }
 
-    update() {
+    update(force = true) {
         if (!this._primary)
             return;
 
         const now = new Date();
-        const day = DAYS[now.getDay()];
-        const dd = String(now.getDate()).padStart(2, '0');
-        const dateFormat = this._settings.get_string('date-format');
-        let date;
+        const minute = Math.floor(now.getTime() / 60000);
+        if (!force && this._minute === minute && this._timezone === now.getTimezoneOffset())
+            return;
 
-        if (dateFormat === 'numeric') {
-            const mm = String(now.getMonth() + 1).padStart(2, '0');
-            date = `${dd}.${mm}.${now.getFullYear()}`;
-        } else {
-            date = `${dd} ${MONTHS[now.getMonth()]} ${now.getFullYear()}`;
-        }
-
-        const hours = now.getHours();
-        const mins = String(now.getMinutes()).padStart(2, '0');
-        let time;
-
-        if (this._settings.get_boolean('use-24h')) {
-            time = `${String(hours).padStart(2, '0')}:${mins}`;
-        } else {
-            const ampm = hours < 12 ? 'AM' : 'PM';
-            const h12 = hours % 12 || 12;
-            time = `${String(h12).padStart(2, '0')}:${mins} ${ampm}`;
-        }
-
-        const data = {
-            day,
-            date,
-            time: `${this._defaults.timeChar} ${time} ${this._defaults.timeChar}`,
-        };
-
+        this._minute = minute;
+        this._timezone = now.getTimezoneOffset();
+        const data = formatClock(now, this._settings, this._defaults.timeChar);
         this._primary.style.update(data);
 
         for (const extra of this._extras)

@@ -6,21 +6,6 @@ import St from 'gi://St';
 
 import { BaseStyle } from './base-style.js';
 
-const MONTHS = [
-    'JANUARY',
-    'FEBRUARY',
-    'MARCH',
-    'APRIL',
-    'MAY',
-    'JUNE',
-    'JULY',
-    'AUGUST',
-    'SEPTEMBER',
-    'OCTOBER',
-    'NOVEMBER',
-    'DECEMBER'
-];
-
 export class SummitStyle extends BaseStyle {
 
     create(monitorHeight, textColor) {
@@ -153,15 +138,10 @@ export class SummitStyle extends BaseStyle {
         if (!this._root)
             return;
 
-        const now = new Date();
-
-        this._dayLabel.set_text(data.day.slice(0, 3));
-
-        this._greetingLabel.set_text(this._getGreeting(now.getHours()));
-
-        this._dateLabel.set_text(this._formatDate(data.date));
-
-        this._timeLabel.set_text(this._formatTime(data.time));
+        this._setText(this._dayLabel, data.weekday);
+        this._greetingLabel.set_text(this._getGreeting(data.hours));
+        this._setText(this._dateLabel, data.date);
+        this._setText(this._timeLabel, data.time);
     }
 
     updateColor(textColor) {
@@ -265,42 +245,6 @@ export class SummitStyle extends BaseStyle {
             return 'AFTERNOON';
 
         return 'EVENING';
-    }
-
-    _formatDate(date) {
-        const parts = date.trim().split(/\s+/);
-
-        if (parts.length < 2)
-            return date;
-
-        const day = parts[0];
-
-        const monthIndex = [
-            'JAN',
-            'FEB',
-            'MAR',
-            'APR',
-            'MAY',
-            'JUN',
-            'JUL',
-            'AUG',
-            'SEP',
-            'OCT',
-            'NOV',
-            'DEC'
-        ].indexOf(parts[1]);
-
-        if (monthIndex === -1)
-            return date;
-
-        return `${day} ${MONTHS[monthIndex]}`;
-    }
-
-    _formatTime(time) {
-        return time
-            .replace(/^-+\s*/, '')
-            .replace(/\s*-+$/, '')
-            .trim();
     }
 
     _getGreetingStyle(color) {

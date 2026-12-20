@@ -1,9 +1,11 @@
 import Adw from 'gi://Adw';
 import Gtk from 'gi://Gtk';
 import Gio from 'gi://Gio';
+import GLib from 'gi://GLib';
 import Gdk from 'gi://Gdk';
 
 import { ExtensionPreferences } from 'resource:///org/gnome/Shell/Extensions/js/extensions/prefs.js';
+import { PART_COLORS } from './src/clock-parts.js';
 import { STYLE_OPTIONS } from './src/styles/style-options.js';
 import { getPositionMovement, POSITION_DEFAULTS, POSITION_OPTIONS, POSITION_STEP } from './src/position-config.js';
 
@@ -350,6 +352,74 @@ export default class RainClockPreferences extends ExtensionPreferences {
             'Light text',
             'Used on dark wallpapers.'
         );
+
+        const partsGroup = new Adw.PreferencesGroup({
+            title: 'Individual colors',
+            description: 'Turn on a fixed color for any part. Turn it off to follow the clock color again.',
+        });
+        colorPage.add(partsGroup);
+
+        for (const [key, title] of Object.entries(PART_COLORS))
+            this._addPartColor(partsGroup, settings, colorDialog, key, title);
+    }
+
+    _addPartColor(group, settings, dialog, key, title) {
+        const row = new Adw.ActionRow({ title });
+        const toggle = new Gtk.Switch({
+            valign: Gtk.Align.CENTER,
+            tooltip_text: `Use a fixed color for ${title.toLowerCase()}`,
+        });
+        const button = new Gtk.ColorDialogButton({
+            dialog,
+            valign: Gtk.Align.CENTER,
+            tooltip_text: `Choose the ${title.toLowerCase()} color`,
+        });
+        row.add_suffix(button);
+        row.add_suffix(toggle);
+        row.activatable_widget = toggle;
+        group.add(row);
+
+        const isColor = value => /^#[0-9a-f]{6}$/i.test(value);
+        const savedColors = () => settings.get_value('saved-part-colors').deepUnpack();
+        const sync = () => {
+            const value = settings.get_string(key);
+            const active = isColor(value);
+            const saved = active ? value : savedColors()[key];
+            const color = isColor(saved) ? saved : settings.get_string('mid-text-color');
+
+            button.sensitive = active;
+            row.subtitle = color.toUpperCase();
+            if (this._rgbaToHex(button.get_rgba()) !== color.toLowerCase())
+                button.set_rgba(this._hexToRgba(color));
+            toggle.active = active;
+        };
+
+        sync();
+        toggle.connect('notify::active', () => {
+            const value = settings.get_string(key);
+            if (toggle.active === isColor(value))
+                return;
+
+            if (toggle.active) {
+                settings.set_string(key, this._rgbaToHex(button.get_rgba()));
+            } else {
+                const colors = savedColors();
+                colors[key] = value;
+                settings.set_value('saved-part-colors', new GLib.Variant('a{ss}', colors));
+                settings.reset(key);
+            }
+        });
+        button.connect('notify::rgba', () => {
+            const value = this._rgbaToHex(button.get_rgba());
+            if (button.sensitive && value !== settings.get_string(key).toLowerCase())
+                settings.set_string(key, value);
+        });
+        settings.connect(`changed::${key}`, sync);
+        settings.connect('changed::mid-text-color', sync);
+        settings.connect('changed::saved-part-colors', () => {
+            if (!settings.get_string(key))
+                sync();
+        });
     }
 
     _loadDirectionPadStyles() {

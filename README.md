@@ -17,7 +17,7 @@ Configurable GNOME Shell clock focused on desktop-oriented layouts, multiple vis
 - 12-hour and 24-hour time formats
 - Text and numeric date formats
 - Automatic text color for static wallpapers and Hidamari videos
-- Custom text colors
+- Independent colors for the weekday, day, month, year, hour and minute
 
 ## Installation
 
@@ -59,6 +59,15 @@ Open the preferences through the Extensions application or:
 ```bash
 gnome-extensions prefs rainclock@hugo-sants.github.com
 ```
+
+### Individual colors
+
+In **Appearance → Individual colors**, turn on a part and select its color.
+Turn it off to follow the clock color again. Fixed colors apply to every style
+and monitor. Separators, AM/PM and decorations keep the clock color.
+
+The year color applies to Mond and to numeric dates in Summit. Other date
+formats keep their existing layout.
 
 ### Automatic text color
 

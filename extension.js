@@ -4,6 +4,7 @@ import St from 'gi://St';
 import * as Main from 'resource:///org/gnome/shell/ui/main.js';
 import { Extension } from 'resource:///org/gnome/shell/extensions/extension.js';
 
+import { PART_COLORS } from './src/clock-parts.js';
 import { DEFAULTS } from './src/config.js';
 import { WallpaperColorAnalyzer } from './src/core/color-analyzer.js';
 import { HidamariMonitor } from './src/core/hidamari-monitor.js';
@@ -53,7 +54,7 @@ export default class RainClockExtension extends Extension {
             if (!this._clock)
                 return GLib.SOURCE_REMOVE;
 
-            this._clock.update();
+            this._clock.update(false);
             if (!this._colorUpdateTimeoutId && this._colorPending === null &&
                 this._hidamari.needsUpdate && this._settings.get_boolean('auto-color')) {
                 this._updateWallpaperColor(this._colorRevision, true)
@@ -106,6 +107,11 @@ export default class RainClockExtension extends Extension {
     }
 
     _onSettingsChanged(key) {
+        if (Object.hasOwn(PART_COLORS, key)) {
+            this._clock?.update();
+            return;
+        }
+
         if (key === 'style' || key === 'clock-scale') {
             this._clock?.setStyle(this._settings.get_string('style'));
 
@@ -139,6 +145,7 @@ export default class RainClockExtension extends Extension {
             key === 'date-format'
         ) {
             this._clock?.update();
+            this._clock?.reposition();
         }
     }
 
