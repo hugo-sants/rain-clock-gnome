@@ -8,12 +8,11 @@ import { createStyle } from '../styles/style-registry.js';
 import { formatClock } from '../clock-parts.js';
 
 export class ClockWidget {
-    constructor(settings, defaults, onCreate, onPositioned, onDesktops) {
+    constructor(settings, defaults, onPositioned, onDesktops) {
         this._settings = settings;
         this._defaults = defaults;
         this._primary = null;
         this._extras = [];
-        this._onCreate = onCreate;
         this._onPositioned = onPositioned;
         this._onDesktops = onDesktops;
         this._desktopSignals = [];
@@ -28,8 +27,6 @@ export class ClockWidget {
 
         this._primary = this._createContainer(styleId, monitor, textColor);
         this._connectInitialAllocation();
-
-        this._onCreate?.(this._primary.container);
 
         this._rebuildExtraMonitors(textColor);
         this._connectDesktopSignals();
@@ -274,6 +271,8 @@ export class ClockWidget {
             reactive: false,
             can_focus: false,
             track_hover: false,
+            // Keep the clock measurable but transparent until its first valid position.
+            opacity: 0,
             width: monitor.width,
             height: monitor.height,
         });
@@ -304,6 +303,7 @@ export class ClockWidget {
             widget.textColor
         );
 
+        widget.container.opacity = 0;
         widget.container.remove_child(widget.clock);
         oldStyle.destroy();
 
@@ -428,6 +428,6 @@ export class ClockWidget {
             return;
 
         clock.set_position(Math.round(x), Math.round(y));
-
+        container.opacity = 255;
     }
 }

@@ -28,17 +28,12 @@ export default class RainClockExtension extends Extension {
         this._wallpaperMonitor = new WallpaperMonitor(DEFAULTS.wallpaper.analysisSize, schedule);
         this._hidamari = new HidamariMonitor(schedule);
 
-        this._clock = new ClockWidget(this._settings, DEFAULTS, container => {
-            container.opacity = 0;
-
-            this._fadeInTimeoutId = GLib.timeout_add(GLib.PRIORITY_DEFAULT, 50, () => {
-                if (container)
-                    container.opacity = 255;
-
-                this._fadeInTimeoutId = null;
-                return GLib.SOURCE_REMOVE;
-            });
-        }, schedule, desktops => this._hidamari.sync(desktops));
+        this._clock = new ClockWidget(
+            this._settings,
+            DEFAULTS,
+            schedule,
+            desktops => this._hidamari.sync(desktops)
+        );
 
         this._clock.create(this._initialTextColor());
 
@@ -69,11 +64,6 @@ export default class RainClockExtension extends Extension {
         if (this._colorUpdateTimeoutId) {
             GLib.source_remove(this._colorUpdateTimeoutId);
             this._colorUpdateTimeoutId = null;
-        }
-
-        if (this._fadeInTimeoutId) {
-            GLib.source_remove(this._fadeInTimeoutId);
-            this._fadeInTimeoutId = null;
         }
 
         if (this._clockTimerId) {
