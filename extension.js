@@ -7,7 +7,7 @@ import { Extension } from 'resource:///org/gnome/shell/extensions/extension.js';
 import { PART_COLORS } from './src/clock-parts.js';
 import { DEFAULTS } from './src/config.js';
 import { WallpaperColorAnalyzer } from './src/core/color-analyzer.js';
-import { HidamariMonitor } from './src/core/hidamari-monitor.js';
+import { VideoWallpaperMonitor } from './src/core/video-wallpaper-monitor.js';
 import { WallpaperMonitor } from './src/core/wallpaper-monitor.js';
 import { ClockWidget } from './src/ui/clock-widget.js';
 
@@ -26,13 +26,13 @@ export default class RainClockExtension extends Extension {
 
         const schedule = () => this._scheduleWallpaperColorUpdate();
         this._wallpaperMonitor = new WallpaperMonitor(DEFAULTS.wallpaper.analysisSize, schedule);
-        this._hidamari = new HidamariMonitor(schedule);
+        this._videoWallpaper = new VideoWallpaperMonitor(schedule);
 
         this._clock = new ClockWidget(
             this._settings,
             DEFAULTS,
             schedule,
-            desktops => this._hidamari.sync(desktops)
+            desktops => this._videoWallpaper.sync(desktops)
         );
 
         this._clock.create(this._initialTextColor());
@@ -51,7 +51,7 @@ export default class RainClockExtension extends Extension {
 
             this._clock.update(false);
             if (!this._colorUpdateTimeoutId && this._colorPending === null &&
-                this._hidamari.needsUpdate && this._settings.get_boolean('auto-color')) {
+                this._videoWallpaper.needsUpdate && this._settings.get_boolean('auto-color')) {
                 this._updateWallpaperColor(this._colorRevision, true)
                     .catch(error => console.error(error));
             }
@@ -81,8 +81,8 @@ export default class RainClockExtension extends Extension {
             this._monitorsChangedId = null;
         }
 
-        this._hidamari?.destroy();
-        this._hidamari = null;
+        this._videoWallpaper?.destroy();
+        this._videoWallpaper = null;
         this._colorPending = null;
         this._wallpaperMonitor?.destroy();
         this._wallpaperMonitor = null;
@@ -175,7 +175,7 @@ export default class RainClockExtension extends Extension {
         const regions = clock.colorRegions;
         if (!this._settings.get_boolean('auto-color')) {
             this._wallpaperMonitor.clear();
-            this._hidamari.reset();
+            this._videoWallpaper.reset();
             const color = this._initialTextColor();
             for (const widget of regions)
                 clock.setColor(widget, color);
@@ -189,10 +189,13 @@ export default class RainClockExtension extends Extension {
         try {
             for (const widget of regions) {
                 const { clock: actor, monitor, textColor } = widget;
-                const video = this._hidamari.find(actor, monitor, analyzer.padding, videoOnly);
+                const video = this._videoWallpaper.find(actor, monitor, analyzer.padding, videoOnly);
+                if (video?.transitioning)
+                    continue;
+
                 let color;
                 if (video) {
-                    const luminance = await this._hidamari.sample(video);
+                    const luminance = await this._videoWallpaper.sample(video);
                     if (!current())
                         return;
                     color = analyzer.colorFor(luminance, videoOnly ? textColor : null);

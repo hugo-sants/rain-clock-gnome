@@ -1,13 +1,17 @@
+import Clutter from 'gi://Clutter';
 import Cogl from 'gi://Cogl';
 import Gio from 'gi://Gio';
 import GLib from 'gi://GLib';
 import GObject from 'gi://GObject';
 import Meta from 'gi://Meta';
+import Mtk from 'gi://Mtk';
 import Shell from 'gi://Shell';
 
 import { getSampleBounds, rgbLuminance } from './color-analyzer.js';
 
-const APP_ID = 'io.github.jeffshee.Hidamari';
+const HQP_PLAYER = 'io.github.hugo_sants.HyprQuickPaper.Player';
+const HQP_PATH = '/io/github/hugo_sants/HyprQuickPaper/Player';
+const HIDAMARI = 'io.github.jeffshee.Hidamari';
 const SIZE = 32;
 const HAS_DAMAGE_SIGNAL = GObject.signal_lookup('damaged', Meta.WindowActor.$gtype) !== 0;
 
@@ -16,11 +20,43 @@ function due(player) {
         GLib.get_monotonic_time() >= player.nextRead;
 }
 
-function isHidamari(actor) {
+function isVideoWallpaper(actor) {
     const window = actor.get_meta_window();
-    return window.get_gtk_application_id() === `${APP_ID}.player` ||
-        window.get_sandboxed_app_id?.() === APP_ID ||
+    const id = window.get_gtk_application_id();
+    return id === HQP_PLAYER || id === `${HIDAMARI}.player` ||
+        window.get_sandboxed_app_id?.() === HIDAMARI ||
         window.get_wm_class()?.toLowerCase() === 'hidamari';
+}
+
+function videoFrame({ actor, hyprQuickPaper }, bounds) {
+    const left = bounds.left - actor.x;
+    const top = bounds.top - actor.y;
+    const right = bounds.right - actor.x;
+    const bottom = bounds.bottom - actor.y;
+
+    if (hyprQuickPaper) {
+        // Wayland video is an NV12 subsurface above an empty GTK surface.
+        // Let Mutter composite only the clock region, including any scaling.
+        const x = Math.floor(left);
+        const y = Math.floor(top);
+        const clip = new Mtk.Rectangle({
+            x, y,
+            width: Math.ceil(right) - x,
+            height: Math.ceil(bottom) - y,
+        });
+        const content = actor.paint_to_content(clip);
+        const texture = content?.get_texture();
+        return texture ? { texture, coords: [0, 0, 1, 1] } : null;
+    }
+
+    const source = actor.get_texture()?.get_texture();
+    if (!source || (source.get_n_planes && source.get_n_planes() !== 1))
+        return null;
+
+    return {
+        texture: source.get_plane ? source.get_plane(0) : source,
+        coords: [left / actor.width, top / actor.height, right / actor.width, bottom / actor.height],
+    };
 }
 
 class VideoSample {
@@ -32,15 +68,12 @@ class VideoSample {
         this._pipeline = Cogl.Pipeline.new(context);
     }
 
-    async read(actor, texture, bounds) {
-        const { left, top, right, bottom } = bounds;
+    async read({ texture, coords }) {
         const pipeline = this._pipeline;
         pipeline.set_layer_texture(0, texture);
         try {
             pipeline.set_layer_filters(0, Cogl.PipelineFilter.LINEAR, Cogl.PipelineFilter.LINEAR);
-            this._buffer.draw_textured_rectangle(pipeline, 0, 0, SIZE, SIZE,
-                (left - actor.x) / actor.width, (top - actor.y) / actor.height,
-                (right - actor.x) / actor.width, (bottom - actor.y) / actor.height);
+            this._buffer.draw_textured_rectangle(pipeline, 0, 0, SIZE, SIZE, ...coords);
         } finally {
             // Never retain a player's full-size texture between samples.
             pipeline.remove_layer(0);
@@ -74,22 +107,33 @@ class VideoSample {
     }
 }
 
-export class HidamariMonitor {
+export class VideoWallpaperMonitor {
     constructor(onChanged) {
         this._onChanged = onChanged;
         this._players = [];
     }
 
     sync(desktops) {
-        const actors = desktops.filter(isHidamari).reverse();
+        const actors = desktops.filter(isVideoWallpaper).reverse();
         if (actors.length === this._players.length &&
             actors.every((actor, i) => actor === this._players[i].actor))
             return;
 
         this.destroy();
         this._players = actors.map(actor => {
-            const player = { actor, nextRead: 0, unchanged: 0 };
+            const hyprQuickPaper = actor.get_meta_window().get_gtk_application_id() === HQP_PLAYER;
+            const player = { actor, hyprQuickPaper, nextRead: 0, unchanged: 0 };
+            if (hyprQuickPaper) {
+                // The player reuses its window across videos, including when paused.
+                player.readyId = Gio.DBus.session.signal_subscribe(
+                    HQP_PLAYER, HQP_PLAYER, 'Ready', HQP_PATH, null, Gio.DBusSignalFlags.NONE,
+                    () => this._onChanged()
+                );
+                player.removedId = actor.connect('child-removed', () => this._onChanged());
+            }
             player.destroyId = actor.connect('destroy', () => {
+                if (player.readyId)
+                    Gio.DBus.session.signal_unsubscribe(player.readyId);
                 this._players = this._players.filter(p => p !== player);
                 this._onChanged();
             });
@@ -119,18 +163,23 @@ export class HidamariMonitor {
             actor.y <= bounds.top && actor.y + actor.height >= bounds.bottom);
         if (!player || (videoOnly && !due(player)))
             return null;
-        return { player, bounds };
+
+        // HyprQuickPaper temporarily overlays the previous wallpaper during a fade.
+        // Keep the current color until the overlay is removed.
+        const transitioning = player.hyprQuickPaper && player.actor.get_children().some(child =>
+            child.visible && (child.content instanceof Meta.BackgroundContent ||
+                child.content instanceof Clutter.TextureContent));
+        return { player, bounds, transitioning };
     }
 
     async sample({ player, bounds }) {
         const { actor } = player;
         try {
-            const source = actor.get_texture()?.get_texture();
-            if (!source || (source.get_n_planes && source.get_n_planes() !== 1))
+            const frame = videoFrame(player, bounds);
+            if (!frame)
                 return null;
 
-            const texture = source.get_plane ? source.get_plane(0) : source;
-            player.sample ??= new VideoSample(texture.get_context());
+            player.sample ??= new VideoSample(frame.texture.get_context());
 
             // Listen only until the next frame, never on every video frame.
             if (HAS_DAMAGE_SIGNAL && !player.damageId) {
@@ -139,8 +188,8 @@ export class HidamariMonitor {
                     player.damageId = null;
                 });
             }
-            const luminance = await player.sample.read(actor, texture, bounds);
-            // VLC can keep presenting the same frame even while paused.
+            const luminance = await player.sample.read(frame);
+            // Players can keep presenting the same frame even while paused.
             player.unchanged = player.last === luminance ? player.unchanged + 1 : 0;
             player.last = luminance;
             const delay = player.unchanged >= 3 ? 1500 : 500;
@@ -150,7 +199,7 @@ export class HidamariMonitor {
             player.nextRead = GLib.get_monotonic_time() + 5 * GLib.USEC_PER_SEC;
             if (!player.failed) {
                 player.failed = true;
-                console.warn(`[RainClock] Hidamari sampling unavailable: ${error.message}`);
+                console.warn(`[RainClock] Video wallpaper sampling unavailable: ${error.message}`);
             }
             return null;
         }
@@ -170,8 +219,13 @@ export class HidamariMonitor {
 
     destroy() {
         this.reset();
-        for (const player of this._players)
+        for (const player of this._players) {
+            if (player.readyId)
+                Gio.DBus.session.signal_unsubscribe(player.readyId);
+            if (player.removedId)
+                player.actor.disconnect(player.removedId);
             player.actor.disconnect(player.destroyId);
+        }
         this._players = [];
     }
 }

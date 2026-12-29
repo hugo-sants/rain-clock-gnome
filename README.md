@@ -16,7 +16,7 @@ Configurable GNOME Shell clock focused on desktop-oriented layouts, multiple vis
 - Multi-monitor support
 - 12-hour and 24-hour time formats
 - Text and numeric date formats
-- Automatic text color for static wallpapers and Hidamari videos
+- Automatic text color for static wallpapers and videos from HyprQuickPaper or Hidamari
 - Independent colors for the weekday, day, month, year, hour and minute
 
 ## Installation
@@ -81,11 +81,16 @@ Moving the clock updates its color 250 ms after the last adjustment.
 Under **General**, adjust **Extra area around the clock** to expand the sample
 on all sides and **Luminance threshold** to set the two brightness limits.
 
-When Hidamari is playing, Rain Clock samples the video texture at 32 × 32 pixels
-about once per second, less often when the image stays still. It uses the same
-palette and brightness thresholds as static wallpapers. The sample stays in
-memory and excludes the clock and other windows. If the video texture is
-unavailable, Rain Clock uses the GNOME background.
+Rain Clock supports Hidamari and the native player in the Rust version of
+HyprQuickPaper GNOME. For HyprQuickPaper, Mutter composites the region behind
+the clock from the player window, including its direct Wayland video surface.
+The same sampling works with the GTK renderer. Preview windows are ignored.
+
+Rain Clock reduces the video sample to 32 × 32 pixels on the GPU before reading
+it about once per second, less often when the image stays still. The sample
+stays in memory and excludes the clock and other windows. Videos use the same
+palette and brightness thresholds as static wallpapers. If the video texture
+is unavailable, Rain Clock uses the GNOME background.
 
 ## Credits
 

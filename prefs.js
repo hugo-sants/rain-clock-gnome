@@ -321,7 +321,7 @@ export default class RainClockPreferences extends ExtensionPreferences {
 
         const regionGroup = new Adw.PreferencesGroup({
             title: 'Extra area around the clock',
-            description: 'Adjust how much of the wallpaper is sampled for automatic color, including Hidamari videos.',
+            description: 'Adjust how much of the wallpaper is sampled for automatic color, including HyprQuickPaper and Hidamari videos.',
         });
 
         generalPage.add(regionGroup);
